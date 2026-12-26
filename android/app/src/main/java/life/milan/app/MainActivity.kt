@@ -104,9 +104,12 @@ class MainActivity : ComponentActivity() {
 fun Root() {
     val ctx = LocalContext.current
     var loggedIn by remember { mutableStateOf(Api.token.isNotEmpty()) }
+    /* MILAN-TV: on Android TV the app opens the 10-foot TV home */
+    val isTv = remember { (ctx.getSystemService(android.content.Context.UI_MODE_SERVICE) as android.app.UiModeManager).currentModeType == android.content.res.Configuration.UI_MODE_TYPE_TELEVISION }
     val logout: () -> Unit = { Api.save(ctx, ""); WebStorage.getInstance().deleteAllData(); CookieManager.getInstance().removeAllCookies(null); loggedIn = false }
     Surface(Modifier.fillMaxSize(), color = Bg) {
         if (!loggedIn) LoginScreen { t -> Api.save(ctx, t); loggedIn = true }
+        else if (isTv) MilanTvHome(onAuthFail = logout)
         else MainScreen(onAuthFail = logout, onLogout = logout)
         UpdatePopup()
         if (loggedIn) TagNavHost(); if (loggedIn) CallHost(); if (loggedIn) ShareHost()
