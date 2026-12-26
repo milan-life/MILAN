@@ -467,7 +467,7 @@ private fun SpSection(sec: String, onAuthFail: () -> Unit) {
         val before = d
         data = JSONObject(d.toString()).put(k, v)
         scope.launch {
-            try { data = Api.savePlus(sec, JSONObject().put(k, v)).optJSONObject(sec) ?: data; if (sec == "content" && k == "hideLikeCounts" && v is Boolean) SpView.hideCounts = v; if (sec == "time" && k == "dailyLimitMin") SpView.dailyLimit = v.toString().toIntOrNull() ?: SpView.dailyLimit }
+            try { data = Api.savePlus(sec, JSONObject().put(k, v)).optJSONObject(sec) ?: data; if (sec == "content" && k == "hideLikeCounts" && v is Boolean) SpView.hideCounts = v; if (sec == "time" && k == "dailyLimitMin") SpView.dailyLimit = v.toString().toIntOrNull() ?: SpView.dailyLimit; if (sec == "media" && k == "textSize") SpView.textScale = SpView.scaleOf(v.toString()) }
             catch (e: AuthException) { onAuthFail() }
             catch (e: Exception) { data = before; android.widget.Toast.makeText(ctx, e.message ?: "Could not save.", android.widget.Toast.LENGTH_SHORT).show() }
         }
@@ -724,11 +724,14 @@ private fun SpWords(onAuthFail: () -> Unit) {
 object SpView {
     var hideCounts by mutableStateOf(false)
     var dailyLimit by mutableIntStateOf(0)
+    var textScale by mutableFloatStateOf(1f)
+    fun scaleOf(v: String): Float = when (v) { "small" -> 0.9f; "large" -> 1.15f; else -> 1f }
     suspend fun load() {
         val p = Api.settingsPlus().optJSONObject("plus")
         hideCounts = p?.optJSONObject("content")?.optBoolean("hideLikeCounts") == true
         val t = p?.optJSONObject("time")
         dailyLimit = t?.optInt("dailyLimitMin") ?: 0
+        textScale = scaleOf(p?.optJSONObject("media")?.optString("textSize") ?: "default")
         val tz = java.util.TimeZone.getDefault().id
         if (t != null && t.optString("tz") != tz) runCatching { Api.savePlus("time", JSONObject().put("tz", tz)) }
     }
