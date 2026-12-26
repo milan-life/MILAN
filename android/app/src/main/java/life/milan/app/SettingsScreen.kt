@@ -356,7 +356,7 @@ private val SP_UI = mapOf(
         SpOpt("textSize", "Text size", "", listOf("default" to "Default", "small" to "Small", "large" to "Large"))))
 
 private fun spTitle(page: String): String = when (page) {
-    "plus:status" -> "Account status"; "plus:time" -> "Time management"; "plus:story" -> "Story, sharing and location"
+    "plus:status" -> "Account status"; "plus:tv" -> "MILAN for TV"; "plus:time" -> "Time management"; "plus:story" -> "Story, sharing and location"
     "plus:interactions" -> "Tags, mentions and comments"; "plus:content" -> "Content preferences"; "plus:media" -> "App and media"
     "plus:hiddenWords", "plus:words" -> "Hidden words"; "plus:close" -> "Close Friends"; "plus:dwn:muted" -> "Muted"; "plus:dwn:restricted" -> "Restricted"; "plus:list:restricted" -> "Restricted"; "plus:list:muted" -> "Muted"; "plus:list:favorites" -> "Favorites"
     else -> "Settings"
@@ -405,7 +405,7 @@ private fun SpHome(onLogout: () -> Unit, onAuthFail: () -> Unit, open: (String) 
     val blocked = info?.optInt("blockedCount", 0)?.takeIf { it > 0 }?.toString() ?: ""
     val groups = listOf(
         "Your account" to listOf(SpItem("account", "Account", Icons.Rounded.AccountCircle), SpItem("password", "Password and security", Icons.Rounded.Key), SpItem("plus:status", "Account status", Icons.Rounded.VerifiedUser)),
-        "How you use MILAN" to listOf(SpItem("notif", "Notifications", Icons.Rounded.Notifications), SpItem("plus:time", "Time management", Icons.Rounded.Timer)),
+        "How you use MILAN" to listOf(SpItem("notif", "Notifications", Icons.Rounded.Notifications), SpItem("plus:time", "Time management", Icons.Rounded.Timer), SpItem("plus:tv", "MILAN for TV", Icons.Rounded.Tv)),
         "Who can see your content" to listOf(SpItem("privacy", "Profile privacy and activity status", Icons.Rounded.Lock, vis), SpItem("plus:close", "Close Friends", Icons.Rounded.Stars, closeN), SpItem("plus:story", "Story, sharing and location", Icons.Rounded.AutoStories), SpItem("blocked", "Blocked", Icons.Rounded.Block, blocked)),
         "How others can interact with you" to listOf(SpItem("privacy", "Messages and friend requests", Icons.Rounded.Chat), SpItem("plus:interactions", "Tags, mentions and comments", Icons.Rounded.AlternateEmail), SpItem("plus:dwn:restricted", "Restricted", Icons.Rounded.PersonOff, dcnt("restricted")), SpItem("plus:words", "Hidden words", Icons.Rounded.TextFields)),
         "What you see" to listOf(SpItem("plus:list:favorites", "Favorites", Icons.Rounded.Star, cnt("favorites")), SpItem("plus:dwn:muted", "Muted", Icons.Rounded.NotificationsOff, dcnt("muted")), SpItem("plus:content", "Content preferences and like counts", Icons.Rounded.Tune)),
@@ -448,6 +448,7 @@ private fun SpHome(onLogout: () -> Unit, onAuthFail: () -> Unit, open: (String) 
 private fun SpPage(page: String, onAuthFail: () -> Unit) {
     when {
         page == "status" -> SpStatus(onAuthFail)
+        page == "tv" -> SpTv(onAuthFail)
         page.startsWith("list:") -> SpList(page.removePrefix("list:"), onAuthFail)
         page == "hiddenWords" || page == "words" -> SpWords(onAuthFail)
         page == "close" -> SpClose(onAuthFail)
@@ -773,4 +774,35 @@ fun SpTimeGuard() {
         title = { Text("Daily limit reached") },
         text = { Text("You have used MILAN for " + SpView.dailyLimit + " minutes today, the limit you set. You can change it in Settings, Time management.") },
         confirmButton = { TextButton(onClick = { show = false }) { Text("OK") } })
+}
+
+/* MILAN-TV-LOGIN: approve the code shown on your TV */
+@Composable
+private fun SpTv(onAuthFail: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    var code by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var msg by remember { mutableStateOf("") }
+    var ok by remember { mutableStateOf(false) }
+    val ready = code.count { it.isLetterOrDigit() } == 6
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 8.dp)) {
+        Text("Watch MILAN on your TV", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+        Text("MILAN runs on Android TV, Google TV and Fire TV. Videos and photos from your feed appear in big rows that you move through with the remote.", color = MT.c(0x99FFFFFF), fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp, bottom = 16.dp))
+        Text("Set it up", color = MT.c(0xFFC4B5FD), fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+        Text("1. Install MILAN on the TV: open milanlife.in/get-app in the TV's browser or a downloader app, or copy the APK with a USB drive.\n2. Open MILAN on the TV. A sign-in code appears on the screen.\n3. Enter that code here and tap Approve.", color = Color.White, fontSize = 14.sp, lineHeight = 21.sp, modifier = Modifier.padding(top = 6.dp, bottom = 18.dp))
+        OutlinedTextField(value = code, onValueChange = { v -> code = v.uppercase().filter { it.isLetterOrDigit() || it == '-' }.take(7); msg = "" }, singleLine = true, label = { Text("Code on your TV") }, modifier = Modifier.fillMaxWidth(),
+            colors = OutlinedTextFieldDefaults.colors(focusedTextColor = Color.White, unfocusedTextColor = Color.White, focusedBorderColor = Ok, unfocusedBorderColor = MT.c(0x33FFFFFF), focusedLabelColor = Ok, unfocusedLabelColor = MT.c(0x99FFFFFF), cursorColor = Ok))
+        Spacer(Modifier.height(12.dp))
+        Button(enabled = !busy && ready, modifier = Modifier.fillMaxWidth(), onClick = {
+            busy = true; msg = ""
+            scope.launch {
+                try { msg = Api.tvApprove(code).ifEmpty { "Your TV is now signed in." }; ok = true; code = "" }
+                catch (e: AuthException) { onAuthFail() }
+                catch (e: Exception) { msg = e.message ?: "Could not approve the TV."; ok = false }
+                busy = false
+            }
+        }) { Text(if (busy) "Approving..." else "Approve") }
+        if (msg.isNotEmpty()) Text(msg, color = if (ok) Ok else Bad, fontSize = 14.sp, modifier = Modifier.padding(top = 10.dp))
+        Text("Only approve a code that is showing on your own TV. The TV gets its own sign-in.", color = MT.c(0x66FFFFFF), fontSize = 12.sp, modifier = Modifier.padding(top = 18.dp))
+    }
 }

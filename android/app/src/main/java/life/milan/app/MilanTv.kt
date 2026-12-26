@@ -135,3 +135,46 @@ private fun TvPhoto(p: Post, onBack: () -> Unit) {
         Text(p.name, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.align(Alignment.BottomStart).padding(28.dp))
     }
 }
+
+/* MILAN-TV-LOGIN: the TV shows a code; the phone approves it in Settings, MILAN for TV; the TV polls and signs in */
+@Composable
+fun MilanTvLogin(onToken: (String) -> Unit) {
+    var code by remember { mutableStateOf("") }
+    var err by remember { mutableStateOf("") }
+    var round by remember { mutableIntStateOf(0) }
+    LaunchedEffect(round) {
+        err = ""; code = ""
+        val o = try { Api.tvCode() } catch (e: Exception) { null }
+        if (o == null) { err = "Could not reach MILAN. Check the internet on this TV."; delay(5000); round++; return@LaunchedEffect }
+        code = o.optString("code")
+        val poll = o.optString("poll")
+        val until = System.currentTimeMillis() + o.optInt("expiresIn", 600) * 1000L
+        while (System.currentTimeMillis() < until) {
+            delay(3000)
+            val r = try { Api.tvPoll(poll) } catch (e: Exception) { null } ?: continue
+            val st = r.optString("status")
+            if (st == "approved") { val t = r.optString("token"); if (t.isNotEmpty()) { onToken(t); return@LaunchedEffect } }
+            if (st == "expired") break
+        }
+        round++
+    }
+    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(TvBg1, TvBg2))), contentAlignment = Alignment.Center) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("MILAN", color = Color.White, fontSize = 40.sp, fontWeight = FontWeight.Black, letterSpacing = 8.sp)
+                Spacer(Modifier.width(14.dp))
+                Text("TV", color = TvAccent, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+            }
+            Spacer(Modifier.height(28.dp))
+            Text("Sign in with your phone", color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.height(10.dp))
+            Text("1. Open MILAN on your phone     2. Go to Settings, then MILAN for TV     3. Enter this code", color = Color(0xB3FFFFFF), fontSize = 17.sp)
+            Spacer(Modifier.height(30.dp))
+            Box(Modifier.clip(RoundedCornerShape(20.dp)).background(Color(0xFF1E2238)).border(2.dp, TvAccent, RoundedCornerShape(20.dp)).padding(horizontal = 44.dp, vertical = 22.dp)) {
+                Text(code.ifEmpty { "......" }, color = Color.White, fontSize = 56.sp, fontWeight = FontWeight.Bold, letterSpacing = 10.sp)
+            }
+            Spacer(Modifier.height(18.dp))
+            Text(if (err.isNotEmpty()) err else "The code changes every 10 minutes. This TV signs in as soon as you approve it.", color = if (err.isNotEmpty()) Color(0xFFF87171) else Color(0x80FFFFFF), fontSize = 15.sp)
+        }
+    }
+}

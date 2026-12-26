@@ -385,6 +385,9 @@ object Api {
     suspend fun spPrivWords(words: List<String>) { call("/api/privacy-controls", "POST", JSONObject().put("words", JSONArray(words))) }
     suspend fun spClose(): JSONObject = JSONObject(call("/api/close-friends"))
     suspend fun spCloseSet(did: String, on: Boolean) { call("/api/close-friends", "POST", JSONObject().put("did", did).put("on", on)) }
+    suspend fun tvCode(): JSONObject = JSONObject(call("/api/tv/code", "POST", JSONObject(), auth = false))
+    suspend fun tvPoll(poll: String): JSONObject = JSONObject(call("/api/tv/poll?poll=" + enc(poll), auth = false))
+    suspend fun tvApprove(code: String): String = JSONObject(call("/api/tv/approve", "POST", JSONObject().put("code", code))).optString("message")
 
     suspend fun createPost(text: String, mode: String, mime: String?, size: Long, name: String, story: Boolean, parent: String = ""): Pair<String, String?> {
         val b = JSONObject().put("text", text).put("accessMode", mode)

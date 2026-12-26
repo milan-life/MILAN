@@ -108,7 +108,8 @@ fun Root() {
     val isTv = remember { (ctx.getSystemService(android.content.Context.UI_MODE_SERVICE) as android.app.UiModeManager).currentModeType == android.content.res.Configuration.UI_MODE_TYPE_TELEVISION }
     val logout: () -> Unit = { Api.save(ctx, ""); WebStorage.getInstance().deleteAllData(); CookieManager.getInstance().removeAllCookies(null); loggedIn = false }
     Surface(Modifier.fillMaxSize(), color = Bg) {
-        if (!loggedIn) LoginScreen { t -> Api.save(ctx, t); loggedIn = true }
+        if (!loggedIn && isTv) MilanTvLogin { t -> Api.save(ctx, t); loggedIn = true }
+        else if (!loggedIn) LoginScreen { t -> Api.save(ctx, t); loggedIn = true }
         else if (isTv) MilanTvHome(onAuthFail = logout)
         else MainScreen(onAuthFail = logout, onLogout = logout)
         UpdatePopup()

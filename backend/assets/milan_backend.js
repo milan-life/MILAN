@@ -948,6 +948,43 @@ app.get(["/account/verify", "/account/reset"], function (req, res) {
   } catch (e) { console.error(e); res.status(500).type("text/plain").send("Please try again in a moment."); }
 });
 /* MILAN-SEO-PAGES: search landing pages + their sitemap */
+/* MILAN-TV-LOGIN: the TV shows a short one-time code, the signed-in phone approves it, and the TV (polling with a long secret) receives its own 7-day token */
+var __tvCodes = new Map(), __tvApproveHits = new Map();
+var TV_ALPHA = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+function tvSweep() { var now = Date.now(); __tvCodes.forEach(function (v, k) { if (v.exp < now) __tvCodes.delete(k); }); }
+app.post("/api/tv/code", function (req, res) {
+  tvSweep();
+  if (__tvCodes.size > 5000) return res.status(429).json({ error: "Too many sign-in codes right now. Try again in a minute." });
+  var code;
+  do { var rb = crypto.randomBytes(6), c6 = ""; for (var i = 0; i < 6; i++) c6 += TV_ALPHA[rb[i] % TV_ALPHA.length]; code = c6.slice(0, 3) + "-" + c6.slice(3); } while (__tvCodes.has(code));
+  var poll = crypto.randomBytes(24).toString("hex");
+  __tvCodes.set(code, { poll: poll, exp: Date.now() + 600000, token: "" });
+  res.set("Cache-Control", "no-store"); res.json({ code: code, poll: poll, expiresIn: 600 });
+});
+app.get("/api/tv/poll", function (req, res) {
+  res.set("Cache-Control", "no-store");
+  var poll = String(req.query.poll || "");
+  if (!/^[0-9a-f]{48}$/.test(poll)) return res.status(400).json({ error: "Invalid request." });
+  var hit = null; __tvCodes.forEach(function (v, k) { if (v.poll === poll) hit = [k, v]; });
+  if (!hit || hit[1].exp < Date.now()) { if (hit) __tvCodes.delete(hit[0]); return res.json({ status: "expired" }); }
+  if (!hit[1].token) return res.json({ status: "pending" });
+  __tvCodes.delete(hit[0]); res.json({ status: "approved", token: hit[1].token });
+});
+app.post("/api/tv/approve", async function (req, res) {
+  try {
+    var me = await spMe(req); if (!me) return res.status(401).json({ error: "Please sign in again." });
+    var now = Date.now(), hits = (__tvApproveHits.get(me.did) || []).filter(function (t) { return t > now - 600000; });
+    if (hits.length >= 10) return res.status(429).json({ error: "Too many tries. Wait a few minutes and try again." });
+    hits.push(now); __tvApproveHits.set(me.did, hits); if (__tvApproveHits.size > 20000) __tvApproveHits.clear();
+    var raw = String((req.body || {}).code || "").toUpperCase().replace(/[^A-Z0-9]/g, ""), code = raw.slice(0, 3) + "-" + raw.slice(3, 6);
+    var v = __tvCodes.get(code);
+    if (raw.length !== 6 || !v || v.exp < now) return res.status(404).json({ error: "This code is not valid or has expired. Check the code on your TV." });
+    if (v.token) return res.status(409).json({ error: "This code was already used." });
+    if (!me.id || !me.did || !me.space_id) return res.status(400).json({ error: "Please sign in again on this phone." });
+    v.token = jwt.sign({ id: me.id, email: me.email, did: me.did, space_id: me.space_id }, JWT_SECRET, { expiresIn: "7d" });
+    res.json({ ok: true, message: "Your TV is now signed in." });
+  } catch (e) { console.error("tv approve:", e.message); if (!res.headersSent) res.status(500).json({ error: "Could not approve the TV." }); }
+});
 var MILAN_SEO = ["hindi-ai-chatbot", "chameleon-private-browser", "best-social-media-apps", "milan-guides", "privacy", "terms", "refund-policy", "cookie-policy", "security-policy", "disclaimer", "contact", "about", "milan-vs-instagram", "milan-vs-sharechat", "milan-vs-moj", "hi-social-media-se-paise-kaise-kamaye", "hi-bina-ads-wala-social-media", "hi-decentralized-social-media-kya-hai", "instagram-alternative", "decentralized-social-media", "private-social-media", "indian-social-media-app", "web5", "earn-money-with-content", "earn-money-without-followers", "set-your-own-price-for-content", "web5-data-ownership", "earn-money-from-reels", "earn-money-from-pdf-notes-files", "earn-money-from-writing", "small-creators-india-earn-online", "creator-economy-without-ads", "control-your-content-before-sharing", "ja-ad-free-sns", "ja-decentralized-sns", "ja-sns-side-income", "pt-rede-social-sem-anuncios", "pt-rede-social-descentralizada", "pt-renda-extra-redes-sociais", "de-soziales-netzwerk-ohne-werbung", "de-dezentrales-soziales-netzwerk", "de-nebeneinkommen-social-media", "es-red-social-sin-anuncios", "es-red-social-descentralizada", "es-ingresos-extra-redes-sociales", "fr-reseau-social-sans-publicite", "fr-reseau-social-decentralise", "fr-revenu-complementaire-reseaux-sociaux", "ar-ad-free-social-network", "ar-decentralized-social-network", "ar-extra-income-social-media", "vi-mang-xa-hoi-khong-quang-cao", "vi-mang-xa-hoi-phi-tap-trung", "vi-thu-nhap-them-mang-xa-hoi", "it-social-network-senza-pubblicita", "it-social-network-decentralizzato", "it-guadagnare-extra-social", "id-media-sosial-tanpa-iklan", "id-media-sosial-terdesentralisasi", "id-penghasilan-tambahan-media-sosial", "ru-socialnaya-set-bez-reklamy", "ru-decentralizovannaya-socialnaya-set", "ru-dopolnitelnyj-dohod-v-socsetyah", "zh-ad-free-social-network", "zh-decentralized-social-network", "zh-social-media-side-income", "ko-ad-free-social-network", "ko-decentralized-social-network", "ko-social-media-side-income"];
 app.get(MILAN_SEO.map(function (x) { return "/" + x; }), function (req, res) {
   res.set("Cache-Control", "public, max-age=600");
