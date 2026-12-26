@@ -985,6 +985,37 @@ app.post("/api/tv/approve", async function (req, res) {
     res.json({ ok: true, message: "Your TV is now signed in." });
   } catch (e) { console.error("tv approve:", e.message); if (!res.headersSent) res.status(500).json({ error: "Could not approve the TV." }); }
 });
+/* MILAN-PRO-DASH: professional dashboard numbers for the signed-in account (views of its posts, viewers, followers, last 14 days) */
+app.get("/api/pro/dashboard", async function (req, res) {
+  try {
+    var me = await spMe(req); if (!me) return res.status(401).json({ error: "Please sign in again." });
+    res.set("Cache-Control", "no-store");
+    var n1 = async function (q, a) { var r = (await pool.query(q, a))[0]; return Number((r[0] || {}).n || 0); };
+    var px = ((await pool.query("SELECT pro_type, pro_category FROM profile_ext WHERE did = ? LIMIT 1", [me.did]))[0] || [])[0] || {};
+    var sp = String(me.space_id || "").replace(/^space-/, ""), like = sp + "\\_%";
+    var v = { today: 0, d7: 0, d30: 0, prev30: 0, total: 0, viewers30: 0 }, map = {}, daily = [];
+    var t = (((await pool.query("SELECT DATE_FORMAT(CURDATE(), '%Y-%m-%d') AS t"))[0] || [])[0] || {}).t;
+    if (sp) {
+      v.today = await n1("SELECT COUNT(*) AS n FROM post_views WHERE post_id LIKE ? AND day = CURDATE()", [like]);
+      v.d7 = await n1("SELECT COUNT(*) AS n FROM post_views WHERE post_id LIKE ? AND day >= CURDATE() - INTERVAL 6 DAY", [like]);
+      v.d30 = await n1("SELECT COUNT(*) AS n FROM post_views WHERE post_id LIKE ? AND day >= CURDATE() - INTERVAL 29 DAY", [like]);
+      v.prev30 = await n1("SELECT COUNT(*) AS n FROM post_views WHERE post_id LIKE ? AND day >= CURDATE() - INTERVAL 59 DAY AND day < CURDATE() - INTERVAL 29 DAY", [like]);
+      v.total = await n1("SELECT COUNT(*) AS n FROM post_views WHERE post_id LIKE ?", [like]);
+      v.viewers30 = await n1("SELECT COUNT(DISTINCT viewer) AS n FROM post_views WHERE post_id LIKE ? AND day >= CURDATE() - INTERVAL 29 DAY", [like]);
+      var rows = (await pool.query("SELECT DATE_FORMAT(day, '%Y-%m-%d') AS d, COUNT(*) AS n FROM post_views WHERE post_id LIKE ? AND day >= CURDATE() - INTERVAL 13 DAY GROUP BY day", [like]))[0] || [];
+      rows.forEach(function (r) { map[r.d] = Number(r.n) || 0; });
+    }
+    var base = Date.parse((t || new Date().toISOString().slice(0, 10)) + "T00:00:00Z");
+    for (var i = 13; i >= 0; i--) { var ds = new Date(base - i * 86400000).toISOString().slice(0, 10); daily.push({ d: ds, n: map[ds] || 0 }); }
+    var f = {
+      total: await n1("SELECT COUNT(*) AS n FROM follows WHERE followee = ?", [me.did]),
+      new7: await n1("SELECT COUNT(*) AS n FROM follows WHERE followee = ? AND created_at >= NOW() - INTERVAL 7 DAY", [me.did]),
+      new30: await n1("SELECT COUNT(*) AS n FROM follows WHERE followee = ? AND created_at >= NOW() - INTERVAL 30 DAY", [me.did]),
+      following: await n1("SELECT COUNT(*) AS n FROM follows WHERE follower = ?", [me.did])
+    };
+    res.json({ proType: px.pro_type || "", proCategory: px.pro_category || "", views: v, followers: f, daily: daily });
+  } catch (e) { console.error("pro dashboard:", e.message); if (!res.headersSent) res.status(500).json({ error: "Could not load your dashboard." }); }
+});
 var MILAN_SEO = ["hindi-ai-chatbot", "chameleon-private-browser", "best-social-media-apps", "milan-guides", "privacy", "terms", "refund-policy", "cookie-policy", "security-policy", "disclaimer", "contact", "about", "milan-vs-instagram", "milan-vs-sharechat", "milan-vs-moj", "hi-social-media-se-paise-kaise-kamaye", "hi-bina-ads-wala-social-media", "hi-decentralized-social-media-kya-hai", "instagram-alternative", "decentralized-social-media", "private-social-media", "indian-social-media-app", "web5", "earn-money-with-content", "earn-money-without-followers", "set-your-own-price-for-content", "web5-data-ownership", "earn-money-from-reels", "earn-money-from-pdf-notes-files", "earn-money-from-writing", "small-creators-india-earn-online", "creator-economy-without-ads", "control-your-content-before-sharing", "ja-ad-free-sns", "ja-decentralized-sns", "ja-sns-side-income", "pt-rede-social-sem-anuncios", "pt-rede-social-descentralizada", "pt-renda-extra-redes-sociais", "de-soziales-netzwerk-ohne-werbung", "de-dezentrales-soziales-netzwerk", "de-nebeneinkommen-social-media", "es-red-social-sin-anuncios", "es-red-social-descentralizada", "es-ingresos-extra-redes-sociales", "fr-reseau-social-sans-publicite", "fr-reseau-social-decentralise", "fr-revenu-complementaire-reseaux-sociaux", "ar-ad-free-social-network", "ar-decentralized-social-network", "ar-extra-income-social-media", "vi-mang-xa-hoi-khong-quang-cao", "vi-mang-xa-hoi-phi-tap-trung", "vi-thu-nhap-them-mang-xa-hoi", "it-social-network-senza-pubblicita", "it-social-network-decentralizzato", "it-guadagnare-extra-social", "id-media-sosial-tanpa-iklan", "id-media-sosial-terdesentralisasi", "id-penghasilan-tambahan-media-sosial", "ru-socialnaya-set-bez-reklamy", "ru-decentralizovannaya-socialnaya-set", "ru-dopolnitelnyj-dohod-v-socsetyah", "zh-ad-free-social-network", "zh-decentralized-social-network", "zh-social-media-side-income", "ko-ad-free-social-network", "ko-decentralized-social-network", "ko-social-media-side-income"];
 app.get(MILAN_SEO.map(function (x) { return "/" + x; }), function (req, res) {
   res.set("Cache-Control", "public, max-age=600");

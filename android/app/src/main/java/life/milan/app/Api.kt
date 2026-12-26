@@ -388,6 +388,7 @@ object Api {
     suspend fun tvCode(): JSONObject = JSONObject(call("/api/tv/code", "POST", JSONObject(), auth = false))
     suspend fun tvPoll(poll: String): JSONObject = JSONObject(call("/api/tv/poll?poll=" + enc(poll), auth = false))
     suspend fun tvApprove(code: String): String = JSONObject(call("/api/tv/approve", "POST", JSONObject().put("code", code))).optString("message")
+    suspend fun proDash(): JSONObject = JSONObject(call("/api/pro/dashboard"))
 
     suspend fun createPost(text: String, mode: String, mime: String?, size: Long, name: String, story: Boolean, parent: String = ""): Pair<String, String?> {
         val b = JSONObject().put("text", text).put("accessMode", mode)

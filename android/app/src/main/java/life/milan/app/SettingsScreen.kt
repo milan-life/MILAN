@@ -28,6 +28,8 @@ import org.json.JSONObject
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.border
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
+import org.json.JSONArray
 
 private val Ok = MT.c(0xFF34D399)
 private val Bad = MT.c(0xFFF87171)
@@ -356,7 +358,7 @@ private val SP_UI = mapOf(
         SpOpt("textSize", "Text size", "", listOf("default" to "Default", "small" to "Small", "large" to "Large"))))
 
 private fun spTitle(page: String): String = when (page) {
-    "plus:status" -> "Account status"; "plus:tv" -> "MILAN for TV"; "plus:time" -> "Time management"; "plus:story" -> "Story, sharing and location"
+    "plus:status" -> "Account status"; "plus:tv" -> "MILAN for TV"; "plus:acct" -> "Account type and tools"; "plus:dash" -> "Professional dashboard"; "plus:time" -> "Time management"; "plus:story" -> "Story, sharing and location"
     "plus:interactions" -> "Tags, mentions and comments"; "plus:content" -> "Content preferences"; "plus:media" -> "App and media"
     "plus:hiddenWords", "plus:words" -> "Hidden words"; "plus:close" -> "Close Friends"; "plus:dwn:muted" -> "Muted"; "plus:dwn:restricted" -> "Restricted"; "plus:list:restricted" -> "Restricted"; "plus:list:muted" -> "Muted"; "plus:list:favorites" -> "Favorites"
     else -> "Settings"
@@ -405,7 +407,7 @@ private fun SpHome(onLogout: () -> Unit, onAuthFail: () -> Unit, open: (String) 
     val blocked = info?.optInt("blockedCount", 0)?.takeIf { it > 0 }?.toString() ?: ""
     val groups = listOf(
         "Your account" to listOf(SpItem("account", "Account", Icons.Rounded.AccountCircle), SpItem("password", "Password and security", Icons.Rounded.Key), SpItem("plus:status", "Account status", Icons.Rounded.VerifiedUser)),
-        "How you use MILAN" to listOf(SpItem("notif", "Notifications", Icons.Rounded.Notifications), SpItem("plus:time", "Time management", Icons.Rounded.Timer), SpItem("plus:tv", "MILAN for TV", Icons.Rounded.Tv)),
+        "How you use MILAN" to listOf(SpItem("notif", "Notifications", Icons.Rounded.Notifications), SpItem("plus:time", "Time management", Icons.Rounded.Timer), SpItem("plus:tv", "MILAN for TV", Icons.Rounded.Tv), SpItem("plus:acct", "Account type and tools", Icons.Rounded.Work), SpItem("plus:dash", "Professional dashboard", Icons.Rounded.Insights)),
         "Who can see your content" to listOf(SpItem("privacy", "Profile privacy and activity status", Icons.Rounded.Lock, vis), SpItem("plus:close", "Close Friends", Icons.Rounded.Stars, closeN), SpItem("plus:story", "Story, sharing and location", Icons.Rounded.AutoStories), SpItem("blocked", "Blocked", Icons.Rounded.Block, blocked)),
         "How others can interact with you" to listOf(SpItem("privacy", "Messages and friend requests", Icons.Rounded.Chat), SpItem("plus:interactions", "Tags, mentions and comments", Icons.Rounded.AlternateEmail), SpItem("plus:dwn:restricted", "Restricted", Icons.Rounded.PersonOff, dcnt("restricted")), SpItem("plus:words", "Hidden words", Icons.Rounded.TextFields)),
         "What you see" to listOf(SpItem("plus:list:favorites", "Favorites", Icons.Rounded.Star, cnt("favorites")), SpItem("plus:dwn:muted", "Muted", Icons.Rounded.NotificationsOff, dcnt("muted")), SpItem("plus:content", "Content preferences and like counts", Icons.Rounded.Tune)),
@@ -449,6 +451,8 @@ private fun SpPage(page: String, onAuthFail: () -> Unit) {
     when {
         page == "status" -> SpStatus(onAuthFail)
         page == "tv" -> SpTv(onAuthFail)
+        page == "acct" -> SpAcct(onAuthFail)
+        page == "dash" -> SpDash(onAuthFail)
         page.startsWith("list:") -> SpList(page.removePrefix("list:"), onAuthFail)
         page == "hiddenWords" || page == "words" -> SpWords(onAuthFail)
         page == "close" -> SpClose(onAuthFail)
@@ -804,5 +808,134 @@ private fun SpTv(onAuthFail: () -> Unit) {
         }) { Text(if (busy) "Approving..." else "Approve") }
         if (msg.isNotEmpty()) Text(msg, color = if (ok) Ok else Bad, fontSize = 14.sp, modifier = Modifier.padding(top = 10.dp))
         Text("Only approve a code that is showing on your own TV. The TV gets its own sign-in.", color = MT.c(0x66FFFFFF), fontSize = 12.sp, modifier = Modifier.padding(top = 18.dp))
+    }
+}
+
+/* MILAN-PRO-DASH: Account type and tools */
+@Composable
+private fun SpAcct(onAuthFail: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    var loaded by remember { mutableStateOf(false) }
+    var t by remember { mutableStateOf("") }
+    var c by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var msg by remember { mutableStateOf("") }
+    var ok by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        try { val x = ProfileExt.load(null); t = x.proType; c = x.proCategory; loaded = true }
+        catch (e: AuthException) { onAuthFail() }
+        catch (e: Exception) { msg = "Could not load your account. Check the internet and open this page again."; ok = false }
+    }
+    val types = listOf(
+        Triple("", "Personal", "For friends and family. Your profile shows no category."),
+        Triple("creator", "Creator", "For artists, public figures and makers. A category shows on your profile."),
+        Triple("business", "Business", "For shops, brands and services. A category shows on your profile.")
+    )
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 8.dp)) {
+        Text("Account type", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+        Text("Choose how your profile works. You can switch back at any time, and nothing you posted changes.", color = MT.c(0x99FFFFFF), fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp, bottom = 16.dp))
+        types.forEach { (k, name, info) ->
+            val on = t == k
+            Row(Modifier.fillMaxWidth().padding(bottom = 10.dp).clip(RoundedCornerShape(16.dp)).background(if (on) MT.c(0x2622C55E) else MT.c(0x14FFFFFF)).clickable(enabled = loaded && !busy) { t = k; msg = "" }.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(name, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                    Text(info, color = MT.c(0x99FFFFFF), fontSize = 12.sp, modifier = Modifier.padding(top = 2.dp))
+                }
+                Box(Modifier.padding(start = 12.dp).size(20.dp).clip(CircleShape).background(if (on) Ok else MT.c(0x33FFFFFF)))
+            }
+        }
+        if (t.isNotEmpty()) {
+            OutlinedTextField(value = c, onValueChange = { v -> c = v.take(40); msg = "" }, singleLine = true, label = { Text("Category, for example Artist or Shop") }, modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+                colors = OutlinedTextFieldDefaults.colors(focusedTextColor = Color.White, unfocusedTextColor = Color.White, focusedBorderColor = Ok, unfocusedBorderColor = MT.c(0x33FFFFFF), focusedLabelColor = Ok, unfocusedLabelColor = MT.c(0x99FFFFFF), cursorColor = Ok))
+        }
+        Spacer(Modifier.height(14.dp))
+        Button(enabled = loaded && !busy, modifier = Modifier.fillMaxWidth(), onClick = {
+            busy = true; msg = ""
+            scope.launch {
+                try {
+                    val fresh = ProfileExt.load(null)
+                    Api.saveProfileExt(fresh.copy(proType = t, proCategory = if (t.isEmpty()) "" else c.trim()).toJson())
+                    msg = if (t.isEmpty()) "You are back on a personal account." else "Saved. Your profile is now a " + t + " account."
+                    ok = true
+                } catch (e: AuthException) { onAuthFail() } catch (e: Exception) { msg = e.message ?: "Could not save."; ok = false }
+                busy = false
+            }
+        }) { Text(if (busy) "Saving..." else "Save") }
+        if (msg.isNotEmpty()) Text(msg, color = if (ok) Ok else Bad, fontSize = 14.sp, modifier = Modifier.padding(top = 10.dp))
+        Text("Tools", color = MT.c(0xFFC4B5FD), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 22.dp))
+        Text("Professional dashboard: views, viewers and follower growth, in Settings.\nBest time to post and Audience: inside the dashboard.\nCategory: shows under your name on your profile.", color = Color.White, fontSize = 14.sp, lineHeight = 21.sp, modifier = Modifier.padding(top = 6.dp))
+    }
+}
+
+private fun dashFmt(n: Int): String = when { n >= 1_000_000 -> "%.1fM".format(n / 1_000_000.0); n >= 1000 -> "%.1fK".format(n / 1000.0); else -> n.toString() }
+
+@Composable
+private fun DashCard(title: String, value: Int, sub: String, m: Modifier) {
+    Column(m.clip(RoundedCornerShape(16.dp)).background(MT.c(0x14FFFFFF)).padding(14.dp)) {
+        Text(title, color = MT.c(0x99FFFFFF), fontSize = 12.sp)
+        Text(dashFmt(value), color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 4.dp))
+        if (sub.isNotEmpty()) Text(sub, color = MT.c(0x80FFFFFF), fontSize = 11.sp, modifier = Modifier.padding(top = 2.dp))
+    }
+}
+
+/* MILAN-PRO-DASH: Professional dashboard */
+@Composable
+private fun SpDash(onAuthFail: () -> Unit) {
+    var d by remember { mutableStateOf<JSONObject?>(null) }
+    var err by remember { mutableStateOf("") }
+    var sheet by remember { mutableStateOf("") }
+    LaunchedEffect(Unit) {
+        try { d = Api.proDash() } catch (e: AuthException) { onAuthFail() } catch (e: Exception) { err = e.message ?: "Could not load your dashboard." }
+    }
+    Box(Modifier.fillMaxSize()) {
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 8.dp)) {
+            val o = d
+            if (o == null) {
+                Text(if (err.isNotEmpty()) err else "Loading your dashboard...", color = if (err.isNotEmpty()) Bad else MT.c(0x99FFFFFF), fontSize = 14.sp)
+            } else {
+                val pt = o.optString("proType"); val pc = o.optString("proCategory")
+                val v = o.optJSONObject("views") ?: JSONObject()
+                val f = o.optJSONObject("followers") ?: JSONObject()
+                val v30 = v.optInt("d30"); val p30 = v.optInt("prev30")
+                val ch = if (p30 > 0) (v30 - p30) * 100 / p30 else 0
+                Text((if (pt.isEmpty()) "Personal account" else pt.replaceFirstChar { it.uppercase() } + " account") + (if (pc.isEmpty()) "" else "  \u00b7  " + pc), color = MT.c(0xFFC4B5FD), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                Text("Last 30 days", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 4.dp, bottom = 12.dp))
+                if (pt.isEmpty()) Text("Switch to a creator or business account in Account type and tools to show a category on your profile.", color = MT.c(0x99FFFFFF), fontSize = 12.sp, modifier = Modifier.padding(bottom = 12.dp))
+                Row(Modifier.fillMaxWidth().padding(bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    DashCard("Views", v30, if (p30 > 0) (if (ch >= 0) "+$ch%" else "$ch%") + " vs the 30 days before" else "Views of your posts", Modifier.weight(1f))
+                    DashCard("Viewers", v.optInt("viewers30"), "Different people", Modifier.weight(1f))
+                }
+                Row(Modifier.fillMaxWidth().padding(bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    DashCard("Views today", v.optInt("today"), "", Modifier.weight(1f))
+                    DashCard("Views, 7 days", v.optInt("d7"), "All time: " + dashFmt(v.optInt("total")), Modifier.weight(1f))
+                }
+                Row(Modifier.fillMaxWidth().padding(bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    DashCard("Followers", f.optInt("total"), "Following " + dashFmt(f.optInt("following")), Modifier.weight(1f))
+                    DashCard("New followers", f.optInt("new30"), dashFmt(f.optInt("new7")) + " in the last 7 days", Modifier.weight(1f))
+                }
+                val days = o.optJSONArray("daily") ?: JSONArray()
+                var mx = 1
+                for (i in 0 until days.length()) mx = maxOf(mx, days.optJSONObject(i)?.optInt("n") ?: 0)
+                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(MT.c(0x14FFFFFF)).padding(14.dp)) {
+                    Text("Views, last 14 days", color = MT.c(0x99FFFFFF), fontSize = 12.sp)
+                    Row(Modifier.fillMaxWidth().height(110.dp).padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.Bottom) {
+                        for (i in 0 until days.length()) {
+                            val n = days.optJSONObject(i)?.optInt("n") ?: 0
+                            Box(Modifier.weight(1f).fillMaxHeight(0.06f + 0.94f * n / mx).clip(RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp)).background(if (n > 0) Ok else MT.c(0x22FFFFFF)))
+                        }
+                    }
+                    Row(Modifier.fillMaxWidth().padding(top = 6.dp)) {
+                        Text(if (days.length() > 0) days.optJSONObject(0)?.optString("d").orEmpty() else "", color = MT.c(0x66FFFFFF), fontSize = 11.sp, modifier = Modifier.weight(1f))
+                        Text("Today", color = MT.c(0x66FFFFFF), fontSize = 11.sp)
+                    }
+                }
+                Row(Modifier.fillMaxWidth().padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Button(onClick = { sheet = "Best Time" }, modifier = Modifier.weight(1f)) { Text("Best time to post") }
+                    Button(onClick = { sheet = "Audience" }, modifier = Modifier.weight(1f)) { Text("Audience") }
+                }
+                Text("Views are counted each time someone opens one of your posts. Your own views are included in the totals.", color = MT.c(0x66FFFFFF), fontSize = 12.sp, modifier = Modifier.padding(top = 16.dp, bottom = 24.dp))
+            }
+        }
+        if (sheet.isNotEmpty()) InsightSheet(sheet) { sheet = "" }
     }
 }
