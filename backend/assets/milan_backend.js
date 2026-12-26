@@ -463,6 +463,14 @@ app.post(["/chat/with/:did/messages", "/api/chat/with/:did/messages"], async fun
     var to = String(req.params.did || "");
     if (!SP_DID.test(to) || to === me.did) return res.status(400).json({ error: "Invalid DID" });
     if (!(await chIsFriend(me.did, to))) return res.status(403).json({ error: "You can message only friends. Send a follow request and wait until it is accepted." });
+    /* MILAN-CHAT-RULES: the recipient's block list and who-can-message setting are checked before anything is stored; on error, nothing is sent */
+    if (app.locals.milanSettingsByDid) {
+      try {
+        var rs = await app.locals.milanSettingsByDid(to), wm = String((rs.privacy || {}).whoCanMessage || "everyone"), myEm = String(me.email || "").toLowerCase();
+        var blockedMe = rs.blocked.some(function (bl) { return bl && ((bl.did && bl.did === me.did) || (bl.email && myEm && bl.email === myEm)); });
+        if (blockedMe || wm === "noone" || wm === "nobody") return res.status(403).json({ error: "This person is not accepting messages from you." });
+      } catch (e) { console.error("chat rules:", e.message); return res.status(503).json({ error: "Message could not be sent right now. Please try again." }); }
+    }
     var text = String((req.body || {}).text || "").trim();
     if (!text) return res.status(400).json({ error: "Message is empty." });
     if (text.length > 4000) return res.status(400).json({ error: "Message is too long." });
