@@ -25,6 +25,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
 import org.json.JSONObject
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.RoundedCornerShape
 
 private val Ok = MT.c(0xFF34D399)
 private val Bad = MT.c(0xFFF87171)
@@ -41,7 +44,7 @@ fun SettingsScreen(onAuthFail: () -> Unit, onLogout: () -> Unit, onBack: () -> U
     BackHandler { goBack() }
     val title = when (page) {
         "account" -> "Account"; "password" -> "Password"; "blocked" -> "Blocked accounts"
-        "data" -> "Your data"; "delete" -> "Delete account"; "about" -> "About MILAN"; "privacy" -> "Privacy"; "notif" -> "Notifications"; else -> "Settings"
+        "data" -> "Your data"; "delete" -> "Delete account"; "about" -> "About MILAN"; "privacy" -> "Privacy"; "notif" -> "Notifications"; else -> spTitle(page)
     }
     Column(Modifier.fillMaxSize().milanBg()) {
         Row(Modifier.fillMaxWidth().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -55,7 +58,7 @@ fun SettingsScreen(onAuthFail: () -> Unit, onLogout: () -> Unit, onBack: () -> U
             "privacy" -> PrivacySettings(onAuthFail)
             "notif" -> NotifSettings(onAuthFail)
             "data", "delete", "about" -> InfoSettings(page)
-            else -> SettingsHome(onLogout) { page = it }
+            else -> if (page.startsWith("plus:")) SpPage(page.removePrefix("plus:"), onAuthFail) else SpHome(onLogout, onAuthFail) { page = it }
         }
     }
 }
@@ -320,4 +323,254 @@ private fun ProtectIpRow() {
     ToggleRow("Protect IP address in calls", on) { on = it; p.edit().putBoolean("protect_ip", it).apply() }
     Text("Calls are relayed through MILAN's server, so the other person cannot see your IP address or location. Calls stay end-to-end encrypted. Call quality may be slightly lower.",
         color = Muted, fontSize = 12.sp, modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 10.dp))
+}
+
+/* MILAN-SETTINGS-PLUS: Instagram-style settings home with search, and pages for the plus sections, saved live to /api/settings/plus */
+private class SpItem(val key: String, val label: String, val icon: ImageVector, val value: String = "")
+private class SpOpt(val key: String, val label: String, val sub: String, val choices: List<Pair<String, String>> = emptyList())
+private val SP_WHO = listOf("everyone" to "Everyone", "following" to "People you follow", "noone" to "No one")
+private val SP_UI = mapOf(
+    "story" to listOf(
+        SpOpt("replies", "Story replies", "Who can reply to your stories", listOf("everyone" to "Everyone", "following" to "People you follow", "off" to "Off")),
+        SpOpt("allowResharing", "Allow resharing", "Let people share your posts and stories"),
+        SpOpt("allowLocation", "Location on stories", "Add your location when you share a story")),
+    "interactions" to listOf(
+        SpOpt("tags", "Tags", "Who can tag you in posts", SP_WHO),
+        SpOpt("mentions", "Mentions", "Who can mention you", SP_WHO),
+        SpOpt("comments", "Comments", "Who can comment on your posts", listOf("everyone" to "Everyone", "following" to "People you follow", "off" to "Off")),
+        SpOpt("allowDownloads", "Allow downloads", "Let people download your public posts")),
+    "content" to listOf(
+        SpOpt("hideLikeCounts", "Hide like and share counts", "Counts on posts in your feed stay hidden"),
+        SpOpt("sensitive", "Sensitive content", "How much sensitive content you see", listOf("standard" to "Standard", "less" to "Less"))),
+    "time" to listOf(
+        SpOpt("dailyLimitMin", "Daily limit", "Remind you after this much time each day", listOf("0" to "Off", "15" to "15 minutes", "30" to "30 minutes", "45" to "45 minutes", "60" to "1 hour", "90" to "1.5 hours", "120" to "2 hours")),
+        SpOpt("quietMode", "Quiet mode", "Mute notifications during quiet hours"),
+        SpOpt("quietFrom", "Quiet from", "", listOf("20:00" to "8 PM", "21:00" to "9 PM", "22:00" to "10 PM", "23:00" to "11 PM", "00:00" to "12 AM")),
+        SpOpt("quietTo", "Quiet until", "", listOf("05:00" to "5 AM", "06:00" to "6 AM", "07:00" to "7 AM", "08:00" to "8 AM", "09:00" to "9 AM"))),
+    "media" to listOf(
+        SpOpt("dataSaver", "Data saver", "Load lighter images and videos on mobile data"),
+        SpOpt("highQualityUploads", "Upload at highest quality", "Uses more data when you post"),
+        SpOpt("autoplay", "Autoplay videos", "", listOf("always" to "Always", "wifi" to "On Wi-Fi only", "never" to "Never")),
+        SpOpt("captions", "Captions", "Show captions on videos when available"),
+        SpOpt("reduceMotion", "Reduce motion", "Fewer animations across the app"),
+        SpOpt("textSize", "Text size", "", listOf("default" to "Default", "small" to "Small", "large" to "Large"))))
+
+private fun spTitle(page: String): String = when (page) {
+    "plus:status" -> "Account status"; "plus:time" -> "Time management"; "plus:story" -> "Story, sharing and location"
+    "plus:interactions" -> "Tags, mentions and comments"; "plus:content" -> "Content preferences"; "plus:media" -> "App and media"
+    "plus:hiddenWords" -> "Hidden words"; "plus:list:restricted" -> "Restricted"; "plus:list:muted" -> "Muted"; "plus:list:favorites" -> "Favorites"
+    else -> "Settings"
+}
+
+@Composable
+private fun SpRow(icon: ImageVector?, label: String, value: String = "", sub: String = "", onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().clickable { onClick() }.padding(horizontal = 18.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (icon != null) { MIcon(icon, contentDescription = null, tint = MT.c(0xFFC4B5FD), modifier = Modifier.size(22.dp)); Spacer(Modifier.width(16.dp)) }
+        Column(Modifier.weight(1f)) {
+            Text(label, color = Color.White, fontSize = 16.sp)
+            if (sub.isNotEmpty()) Text(sub, color = MT.c(0x99FFFFFF), fontSize = 12.sp)
+        }
+        if (value.isNotEmpty()) Text(value, color = MT.c(0x99FFFFFF), fontSize = 14.sp, modifier = Modifier.padding(start = 8.dp))
+        MIcon(Icons.Rounded.ChevronRight, contentDescription = null, tint = MT.c(0x66FFFFFF), modifier = Modifier.size(20.dp))
+    }
+}
+
+@Composable
+private fun SpSwitch(label: String, sub: String, on: Boolean, onChange: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth().clickable { onChange(!on) }.padding(horizontal = 18.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f).padding(end = 12.dp)) {
+            Text(label, color = Color.White, fontSize = 16.sp)
+            if (sub.isNotEmpty()) Text(sub, color = MT.c(0x99FFFFFF), fontSize = 12.sp)
+        }
+        Switch(checked = on, onCheckedChange = onChange, colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = Ok))
+    }
+}
+
+@Composable
+private fun SpHome(onLogout: () -> Unit, onAuthFail: () -> Unit, open: (String) -> Unit) {
+    val ctx = LocalContext.current
+    var q by remember { mutableStateOf("") }
+    var info by remember { mutableStateOf<JSONObject?>(null) }
+    LaunchedEffect(Unit) { try { info = Api.settingsPlus() } catch (e: AuthException) { onAuthFail() } catch (e: Exception) { } }
+    val pr = info?.optJSONObject("privacy"); val lists = info?.optJSONObject("plus")?.optJSONObject("lists")
+    fun cnt(n: String): String = lists?.optJSONArray(n)?.length()?.takeIf { it > 0 }?.toString() ?: ""
+    val vis = when (pr?.optString("profileVisibility")) { "private" -> "Private"; "connections" -> "Connections"; "public" -> "Public"; else -> "" }
+    val blocked = info?.optInt("blockedCount", 0)?.takeIf { it > 0 }?.toString() ?: ""
+    val groups = listOf(
+        "Your account" to listOf(SpItem("account", "Account", Icons.Rounded.AccountCircle), SpItem("password", "Password and security", Icons.Rounded.Key), SpItem("plus:status", "Account status", Icons.Rounded.VerifiedUser)),
+        "How you use MILAN" to listOf(SpItem("notif", "Notifications", Icons.Rounded.Notifications), SpItem("plus:time", "Time management", Icons.Rounded.Timer)),
+        "Who can see your content" to listOf(SpItem("privacy", "Profile privacy and activity status", Icons.Rounded.Lock, vis), SpItem("plus:story", "Story, sharing and location", Icons.Rounded.AutoStories), SpItem("blocked", "Blocked", Icons.Rounded.Block, blocked)),
+        "How others can interact with you" to listOf(SpItem("privacy", "Messages and friend requests", Icons.Rounded.Chat), SpItem("plus:interactions", "Tags, mentions and comments", Icons.Rounded.AlternateEmail), SpItem("plus:list:restricted", "Restricted", Icons.Rounded.PersonOff, cnt("restricted")), SpItem("plus:hiddenWords", "Hidden words", Icons.Rounded.TextFields)),
+        "What you see" to listOf(SpItem("plus:list:favorites", "Favorites", Icons.Rounded.Star, cnt("favorites")), SpItem("plus:list:muted", "Muted", Icons.Rounded.NotificationsOff, cnt("muted")), SpItem("plus:content", "Content preferences and like counts", Icons.Rounded.Tune)),
+        "Your app and media" to listOf(SpItem("sys:perm", "Device permissions", Icons.Rounded.Smartphone), SpItem("data", "Download your data", Icons.Rounded.Download), SpItem("plus:media", "Accessibility, data usage and media quality", Icons.Rounded.DataUsage), SpItem("account", "Language", Icons.Rounded.Language)),
+        "More info and support" to listOf(SpItem("sys:help", "Help", Icons.Rounded.HelpOutline), SpItem("sys:privacy", "Privacy Center", Icons.Rounded.Shield), SpItem("about", "About MILAN", Icons.Rounded.Info), SpItem("delete", "Delete account", Icons.Rounded.DeleteForever)))
+    fun go(k: String) {
+        when (k) {
+            "sys:perm" -> { runCatching { ctx.startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + ctx.packageName)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } }
+            "sys:help" -> { runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://milanlife.in/contact")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } }
+            "sys:privacy" -> { runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://milanlife.in/privacy")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } }
+            else -> { open(k) }
+        }
+    }
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 28.dp)) {
+        Row(Modifier.padding(horizontal = 16.dp, vertical = 6.dp).fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(MT.c(0x14FFFFFF)).padding(start = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+            MIcon(Icons.Rounded.Search, contentDescription = null, tint = MT.c(0x99FFFFFF), modifier = Modifier.size(20.dp))
+            TextField(value = q, onValueChange = { q = it }, placeholder = { Text("Search", color = MT.c(0x66FFFFFF)) }, singleLine = true, modifier = Modifier.weight(1f),
+                colors = TextFieldDefaults.colors(focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent, focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent, focusedTextColor = Color.White, unfocusedTextColor = Color.White, cursorColor = Ok))
+        }
+        val qq = q.trim()
+        var any = false
+        groups.forEach { (g, items) ->
+            val shown = items.filter { qq.isEmpty() || it.label.contains(qq, true) || g.contains(qq, true) }
+            if (shown.isNotEmpty()) {
+                any = true
+                Text(g, color = MT.c(0x99FFFFFF), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 20.dp, top = 18.dp, bottom = 2.dp))
+                shown.forEach { item -> SpRow(item.icon, item.label, item.value) { go(item.key) } }
+            }
+        }
+        if (!any) Text("No settings match \"" + qq + "\".", color = MT.c(0x99FFFFFF), fontSize = 14.sp, modifier = Modifier.padding(20.dp))
+        if (qq.isEmpty()) {
+            Spacer(Modifier.height(10.dp))
+            ProtectIpRow()
+            SettingRow(Icons.Rounded.Logout, "Log out", danger = true) { onLogout() }
+        }
+    }
+}
+
+@Composable
+private fun SpPage(page: String, onAuthFail: () -> Unit) {
+    when {
+        page == "status" -> SpStatus(onAuthFail)
+        page.startsWith("list:") -> SpList(page.removePrefix("list:"), onAuthFail)
+        page == "hiddenWords" -> SpHidden(onAuthFail)
+        else -> SpSection(page, onAuthFail)
+    }
+}
+
+@Composable
+private fun SpSection(sec: String, onAuthFail: () -> Unit) {
+    val ctx = LocalContext.current; val scope = rememberCoroutineScope()
+    var data by remember { mutableStateOf<JSONObject?>(null) }
+    var pick by remember { mutableStateOf<SpOpt?>(null) }
+    LaunchedEffect(sec) { try { data = Api.settingsPlus().optJSONObject("plus")?.optJSONObject(sec) ?: JSONObject() } catch (e: AuthException) { onAuthFail() } catch (e: Exception) { data = JSONObject() } }
+    val d = data ?: run { Busy(); return }
+    fun put(k: String, v: Any) {
+        val before = d
+        data = JSONObject(d.toString()).put(k, v)
+        scope.launch {
+            try { data = Api.savePlus(sec, JSONObject().put(k, v)).optJSONObject(sec) ?: data }
+            catch (e: AuthException) { onAuthFail() }
+            catch (e: Exception) { data = before; android.widget.Toast.makeText(ctx, e.message ?: "Could not save.", android.widget.Toast.LENGTH_SHORT).show() }
+        }
+    }
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
+        (SP_UI[sec] ?: emptyList()).forEach { o ->
+            if (o.choices.isEmpty()) SpSwitch(o.label, o.sub, d.optBoolean(o.key)) { v -> put(o.key, v) }
+            else SpRow(null, o.label, o.choices.firstOrNull { it.first == d.optString(o.key) }?.second ?: "", o.sub) { pick = o }
+        }
+        Text("Changes are saved to your MILAN account right away.", color = MT.c(0x66FFFFFF), fontSize = 12.sp, modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp))
+    }
+    val o = pick
+    if (o != null) AlertDialog(onDismissRequest = { pick = null }, title = { Text(o.label) },
+        text = { Column { o.choices.forEach { (v, l) ->
+            Row(Modifier.fillMaxWidth().clickable { pick = null; put(o.key, v) }.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                RadioButton(selected = d.optString(o.key) == v, onClick = { pick = null; put(o.key, v) })
+                Text(l, modifier = Modifier.padding(start = 6.dp))
+            } } } },
+        confirmButton = { TextButton(onClick = { pick = null }) { Text("Close") } })
+}
+
+@Composable
+private fun SpHidden(onAuthFail: () -> Unit) {
+    val ctx = LocalContext.current; val scope = rememberCoroutineScope()
+    var data by remember { mutableStateOf<JSONObject?>(null) }
+    var word by remember { mutableStateOf("") }
+    LaunchedEffect(Unit) { try { data = Api.settingsPlus().optJSONObject("plus")?.optJSONObject("hiddenWords") ?: JSONObject() } catch (e: AuthException) { onAuthFail() } catch (e: Exception) { data = JSONObject() } }
+    val d = data ?: run { Busy(); return }
+    fun put(k: String, v: Any) {
+        val before = d
+        data = JSONObject(d.toString()).put(k, v)
+        scope.launch {
+            try { data = Api.savePlus("hiddenWords", JSONObject().put(k, v)).optJSONObject("hiddenWords") ?: data }
+            catch (e: AuthException) { onAuthFail() }
+            catch (e: Exception) { data = before; android.widget.Toast.makeText(ctx, e.message ?: "Could not save.", android.widget.Toast.LENGTH_SHORT).show() }
+        }
+    }
+    val arr = d.optJSONArray("words") ?: org.json.JSONArray()
+    val words = (0 until arr.length()).map { arr.optString(it) }.filter { it.isNotEmpty() }
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
+        SpSwitch("Hide offensive comments", "Comments that look offensive are hidden from your posts", d.optBoolean("filterOffensive", true)) { v -> put("filterOffensive", v) }
+        SpSwitch("Apply to message requests", "Message requests with these words are moved out of your inbox", d.optBoolean("applyToMessages", true)) { v -> put("applyToMessages", v) }
+        Text("Custom words and phrases", color = MT.c(0x99FFFFFF), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 18.dp, top = 18.dp, bottom = 6.dp))
+        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+            OutlinedTextField(value = word, onValueChange = { word = it.take(40) }, singleLine = true, label = { Text("Add a word or phrase") }, modifier = Modifier.weight(1f),
+                colors = OutlinedTextFieldDefaults.colors(focusedTextColor = Color.White, unfocusedTextColor = Color.White, focusedBorderColor = Ok, unfocusedBorderColor = MT.c(0x33FFFFFF), focusedLabelColor = Ok, unfocusedLabelColor = MT.c(0x99FFFFFF), cursorColor = Ok))
+            TextButton(onClick = { val w = word.trim().lowercase(); if (w.isNotEmpty() && w !in words) { put("words", org.json.JSONArray(words + w)); word = "" } }) { Text("Add", color = Ok, fontWeight = FontWeight.Bold) }
+        }
+        if (words.isEmpty()) Text("No custom words yet.", color = MT.c(0x66FFFFFF), fontSize = 13.sp, modifier = Modifier.padding(18.dp))
+        words.forEach { w ->
+            Row(Modifier.fillMaxWidth().padding(start = 18.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(w, color = Color.White, fontSize = 15.sp, modifier = Modifier.weight(1f))
+                IconButton(onClick = { put("words", org.json.JSONArray(words - w)) }) { MIcon(Icons.Rounded.Close, contentDescription = "Remove", tint = MT.c(0x99FFFFFF), modifier = Modifier.size(20.dp)) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SpList(name: String, onAuthFail: () -> Unit) {
+    val ctx = LocalContext.current; val scope = rememberCoroutineScope()
+    var list by remember { mutableStateOf<org.json.JSONArray?>(null) }
+    var input by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    LaunchedEffect(name) { try { list = Api.settingsPlus().optJSONObject("plus")?.optJSONObject("lists")?.optJSONArray(name) ?: org.json.JSONArray() } catch (e: AuthException) { onAuthFail() } catch (e: Exception) { list = org.json.JSONArray() } }
+    val l = list ?: run { Busy(); return }
+    val about = when (name) {
+        "restricted" -> "Restricted people can still see your posts, but their new comments are visible only to them, and their messages stay out of your main inbox. They are not told."
+        "muted" -> "You will not see posts or stories from muted accounts. They are not told, and you can unmute them any time."
+        else -> "Posts from your favorites appear higher in your feed. Nobody is told when you add them."
+    }
+    fun act(block: suspend () -> org.json.JSONArray) {
+        busy = true
+        scope.launch {
+            try { list = block() } catch (e: AuthException) { onAuthFail() }
+            catch (e: Exception) { android.widget.Toast.makeText(ctx, e.message ?: "Something went wrong.", android.widget.Toast.LENGTH_SHORT).show() }
+            busy = false
+        }
+    }
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
+        Text(about, color = MT.c(0x99FFFFFF), fontSize = 13.sp, modifier = Modifier.padding(horizontal = 18.dp, vertical = 8.dp))
+        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            OutlinedTextField(value = input, onValueChange = { input = it }, singleLine = true, label = { Text("DID or email") }, modifier = Modifier.weight(1f),
+                colors = OutlinedTextFieldDefaults.colors(focusedTextColor = Color.White, unfocusedTextColor = Color.White, focusedBorderColor = Ok, unfocusedBorderColor = MT.c(0x33FFFFFF), focusedLabelColor = Ok, unfocusedLabelColor = MT.c(0x99FFFFFF), cursorColor = Ok))
+            TextButton(enabled = !busy && input.isNotBlank(), onClick = { val v = input; act { val r = Api.plusAdd(name, v); input = ""; r } }) { Text("Add", color = Ok, fontWeight = FontWeight.Bold) }
+        }
+        if (l.length() == 0) Text("Nobody here yet.", color = MT.c(0x66FFFFFF), fontSize = 13.sp, modifier = Modifier.padding(18.dp))
+        for (i in 0 until l.length()) {
+            val it = l.optJSONObject(i) ?: continue
+            val key = it.optString("did").ifEmpty { it.optString("email") }
+            Row(Modifier.fillMaxWidth().padding(start = 18.dp, end = 6.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(36.dp).clip(RoundedCornerShape(18.dp)).background(MT.c(0x2634D399)), contentAlignment = Alignment.Center) { Text(key.removePrefix("did:milan:").take(1).uppercase(), color = Color.White, fontWeight = FontWeight.Bold) }
+                Text(key, color = Color.White, fontSize = 14.sp, maxLines = 1, modifier = Modifier.weight(1f).padding(start = 12.dp))
+                IconButton(enabled = !busy, onClick = { act { Api.plusRemove(name, key) } }) { MIcon(Icons.Rounded.Close, contentDescription = "Remove", tint = MT.c(0x99FFFFFF), modifier = Modifier.size(20.dp)) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SpStatus(onAuthFail: () -> Unit) {
+    var st by remember { mutableStateOf<JSONObject?>(null) }
+    LaunchedEffect(Unit) { try { st = Api.settingsPlus().optJSONObject("accountStatus") ?: JSONObject() } catch (e: AuthException) { onAuthFail() } catch (e: Exception) { st = JSONObject() } }
+    val s = st ?: run { Busy(); return }
+    val good = s.optString("standing", "good") == "good"
+    Column(Modifier.fillMaxSize().padding(18.dp)) {
+        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(if (good) MT.c(0x1A34D399) else MT.c(0x1AF87171)).border(1.dp, if (good) MT.c(0x4434D399) else MT.c(0x44F87171), RoundedCornerShape(18.dp)).padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            MIcon(Icons.Rounded.VerifiedUser, contentDescription = null, tint = if (good) Ok else Bad, modifier = Modifier.size(28.dp))
+            Column(Modifier.padding(start = 14.dp)) {
+                Text(if (good) "Your account is in good standing" else "Your account has restrictions", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                Text(s.optString("message", "There are no restrictions on your account."), color = MT.c(0x99FFFFFF), fontSize = 13.sp)
+            }
+        }
+    }
 }

@@ -376,6 +376,10 @@ object Api {
 
     suspend fun savePrivacy(o: JSONObject) { call("/api/settings/privacy", "PUT", o) }
     suspend fun saveNotifs(o: JSONObject) { call("/api/settings/notifications", "PUT", o) }
+    suspend fun settingsPlus(): JSONObject = JSONObject(call("/api/settings/plus"))
+    suspend fun savePlus(section: String, o: JSONObject): JSONObject = JSONObject(call("/api/settings/plus/" + section, "PUT", o)).optJSONObject("plus") ?: JSONObject()
+    suspend fun plusAdd(list: String, v: String): JSONArray { val t = v.trim(); return JSONObject(call("/api/settings/plus/list/" + list, "POST", JSONObject().put(if (t.startsWith("did:")) "did" else "email", t))).optJSONArray("list") ?: JSONArray() }
+    suspend fun plusRemove(list: String, id: String): JSONArray = JSONObject(call("/api/settings/plus/list/" + list + "/" + enc(id), "DELETE")).optJSONArray("list") ?: JSONArray()
 
     suspend fun createPost(text: String, mode: String, mime: String?, size: Long, name: String, story: Boolean, parent: String = ""): Pair<String, String?> {
         val b = JSONObject().put("text", text).put("accessMode", mode)
