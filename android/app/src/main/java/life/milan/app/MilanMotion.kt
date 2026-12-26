@@ -49,7 +49,7 @@ object MilanMotion {
 fun Modifier.milanFeedFx(key: Any, state: LazyListState): Modifier {
     /* Posts never leave their own bounds: no translation, no rotation, scale never above 1. */
     val ctx = LocalContext.current
-    val motionOn = remember { try { android.provider.Settings.Global.getFloat(ctx.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) > 0f } catch (e: Exception) { true } }
+    val motionOn = !SpView.reduceMotion && remember { try { android.provider.Settings.Global.getFloat(ctx.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) > 0f } catch (e: Exception) { true } }
     val first = remember(key) { MilanMotion.seen.add(key) }
     val enter = remember(key) { Animatable(if (first && motionOn) 0f else 1f) }
     LaunchedEffect(key) {

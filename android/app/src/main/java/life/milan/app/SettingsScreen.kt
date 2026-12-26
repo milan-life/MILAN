@@ -467,7 +467,7 @@ private fun SpSection(sec: String, onAuthFail: () -> Unit) {
         val before = d
         data = JSONObject(d.toString()).put(k, v)
         scope.launch {
-            try { data = Api.savePlus(sec, JSONObject().put(k, v)).optJSONObject(sec) ?: data; if (sec == "content" && k == "hideLikeCounts" && v is Boolean) SpView.hideCounts = v; if (sec == "time" && k == "dailyLimitMin") SpView.dailyLimit = v.toString().toIntOrNull() ?: SpView.dailyLimit; if (sec == "media" && k == "textSize") SpView.textScale = SpView.scaleOf(v.toString()) }
+            try { data = Api.savePlus(sec, JSONObject().put(k, v)).optJSONObject(sec) ?: data; if (sec == "content" && k == "hideLikeCounts" && v is Boolean) SpView.hideCounts = v; if (sec == "time" && k == "dailyLimitMin") SpView.dailyLimit = v.toString().toIntOrNull() ?: SpView.dailyLimit; if (sec == "media" && k == "textSize") SpView.textScale = SpView.scaleOf(v.toString()); if (sec == "media" && k == "autoplay") SpView.autoplay = v.toString(); if (sec == "media" && k == "dataSaver" && v is Boolean) SpView.dataSaver = v; if (sec == "media" && k == "reduceMotion" && v is Boolean) SpView.reduceMotion = v }
             catch (e: AuthException) { onAuthFail() }
             catch (e: Exception) { data = before; android.widget.Toast.makeText(ctx, e.message ?: "Could not save.", android.widget.Toast.LENGTH_SHORT).show() }
         }
@@ -725,6 +725,16 @@ object SpView {
     var hideCounts by mutableStateOf(false)
     var dailyLimit by mutableIntStateOf(0)
     var textScale by mutableFloatStateOf(1f)
+    var autoplay by mutableStateOf("always")
+    var dataSaver by mutableStateOf(false)
+    var reduceMotion by mutableStateOf(false)
+    fun autoOk(ctx: Context): Boolean {
+        if (autoplay == "never") return false
+        val metered = runCatching { (ctx.getSystemService(Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager).isActiveNetworkMetered }.getOrDefault(true)
+        if (autoplay == "wifi" && metered) return false
+        if (dataSaver && metered) return false
+        return true
+    }
     fun scaleOf(v: String): Float = when (v) { "small" -> 0.9f; "large" -> 1.15f; else -> 1f }
     suspend fun load() {
         val p = Api.settingsPlus().optJSONObject("plus")
@@ -732,6 +742,10 @@ object SpView {
         val t = p?.optJSONObject("time")
         dailyLimit = t?.optInt("dailyLimitMin") ?: 0
         textScale = scaleOf(p?.optJSONObject("media")?.optString("textSize") ?: "default")
+        val md = p?.optJSONObject("media")
+        autoplay = md?.optString("autoplay")?.ifEmpty { "always" } ?: "always"
+        dataSaver = md?.optBoolean("dataSaver") == true
+        reduceMotion = md?.optBoolean("reduceMotion") == true
         val tz = java.util.TimeZone.getDefault().id
         if (t != null && t.optString("tz") != tz) runCatching { Api.savePlus("time", JSONObject().put("tz", tz)) }
     }

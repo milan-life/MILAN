@@ -103,6 +103,7 @@ fun HomeFeed(active: Boolean, onAuthFail: () -> Unit) {
     var err by remember { mutableStateOf("") }
     var following by remember { mutableStateOf<Set<String>>(emptySet()) }
     var muted by remember { mutableStateOf(true) }
+    var tapped by remember { mutableStateOf("") }
     var commentFor by remember { mutableStateOf<String?>(null) }
     var moreFor by remember { mutableStateOf<Post?>(null) }
     val listState = rememberLazyListState()
@@ -117,7 +118,7 @@ fun HomeFeed(active: Boolean, onAuthFail: () -> Unit) {
     DisposableEffect(owner) {
         val obs = LifecycleEventObserver { _, e ->
             if (e == Lifecycle.Event.ON_PAUSE) player.pause()
-            else if (e == Lifecycle.Event.ON_RESUME && activeNow) player.play()
+            else if (e == Lifecycle.Event.ON_RESUME && activeNow && SpView.autoOk(ctx)) player.play()
         }
         owner.lifecycle.addObserver(obs)
         onDispose { owner.lifecycle.removeObserver(obs) }
@@ -147,16 +148,16 @@ fun HomeFeed(active: Boolean, onAuthFail: () -> Unit) {
     LaunchedEffect(playId) {
         if (playId.isEmpty()) { player.playWhenReady = false; return@LaunchedEffect }
         val p = feed.firstOrNull { it.id == playId } ?: return@LaunchedEffect
-        player.setMediaItem(MediaItem.fromUri(Api.mediaUrl(p))); player.prepare(); player.playWhenReady = activeNow
+        player.setMediaItem(MediaItem.fromUri(Api.mediaUrl(p))); player.prepare(); player.playWhenReady = activeNow && (SpView.autoOk(ctx) || tapped == p.id)
         delay(2000); try { Api.view(p.id) } catch (e: Exception) { }
     }
-    LaunchedEffect(active) { player.playWhenReady = active && playId.isNotEmpty() }
+    LaunchedEffect(active, tapped) { player.playWhenReady = active && playId.isNotEmpty() && (SpView.autoOk(ctx) || tapped == playId) }
     LaunchedEffect(muted) { player.volume = if (muted) 0f else 1f }
     Box(Modifier.fillMaxSize().background(Bg)) {
         if (feed.isEmpty()) Text(if (!loaded) "Loading posts..." else if (err.isNotEmpty()) err else "No posts yet. Follow people to see their posts here.", color = Muted, modifier = Modifier.align(Alignment.Center).padding(24.dp))
         else LazyColumn(state = listState, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 96.dp)) {
             items(feed, key = { it.id }) { p ->
-                Box(Modifier.milanFeedFx(p.id, listState)) {
+                Box(Modifier.milanFeedFx(p.id, listState).then(if (p.isVideo && tapped != p.id && !SpView.autoOk(ctx)) Modifier.clickable { tapped = p.id } else Modifier)) {
                 FeedPost(p, active && p.id == playId, player, vsize, muted, p.did in following,
                     onMute = { muted = !muted }, onFollow = { following = following + p.did }, onComments = { commentFor = p.id },
                     onMore = { moreFor = p }, onGone = { feed = feed.filter { x -> x.id != p.id } })
