@@ -249,6 +249,20 @@ module.exports = function (app, pool, dwnSpaceDir, path, fs, checkQuota) {
       var now = Date.now(), id = newId(d.space_id);
       /* MILAN-TAGS: people tagged in a post (real MILAN users only, max 20, not yourself) */
       var tags = Array.isArray(b.tags) ? b.tags.map(function (x) { return String(x || ""); }).filter(function (x, i, arr) { return /^did:milan:[A-Za-z0-9]{6,80}$/.test(x) && x !== d.did && arr.indexOf(x) === i && !!engineByDid(x); }).slice(0, 20) : [];
+      /* MILAN-TAG-RULES: each person decides who may tag or mention them; anyone they blocked never can; on error, drop the tags */
+      if ((tags.length || mentions.length) && app.locals.milanSettingsByDid) {
+        try {
+          var allowTag = async function (did, kind) {
+            var stt = await app.locals.milanSettingsByDid(did), md2 = stt.plus.interactions[kind];
+            if (stt.blocked.some(function (bl) { return bl && bl.did === d.did; })) return false;
+            if (md2 === "noone") return false;
+            if (md2 === "following") return (await friendDids(did)).indexOf(d.did) > -1;
+            return true;
+          };
+          var tk = []; for (var ti = 0; ti < tags.length && ti < 20; ti++) { if (await allowTag(tags[ti], "tags")) tk.push(tags[ti]); } tags = tk;
+          var mk = []; for (var mi = 0; mi < mentions.length; mi++) { if (await allowTag(mentions[mi].did, "mentions")) mk.push(mentions[mi]); } mentions = mk;
+        } catch (e) { console.error("tag rules:", e.message); tags = []; mentions = []; }
+      }
       var data = { text: text, accessMode: mode, createdMs: now, status: m ? "uploading" : "ready",
         media: m ? { name: name, mime: t.mime, kind: t.kind, bytes: size, file: null } : null, youtube: yt, song: songClean(b.song), story: !!(b.story && m), tags: tags, mentions: mentions };
       /* MILAN-CAROUSEL: slides 2 to 10 are child posts linked to the first slide */
