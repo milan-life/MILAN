@@ -380,6 +380,11 @@ object Api {
     suspend fun savePlus(section: String, o: JSONObject): JSONObject = JSONObject(call("/api/settings/plus/" + section, "PUT", o)).optJSONObject("plus") ?: JSONObject()
     suspend fun plusAdd(list: String, v: String): JSONArray { val t = v.trim(); return JSONObject(call("/api/settings/plus/list/" + list, "POST", JSONObject().put(if (t.startsWith("did:")) "did" else "email", t))).optJSONArray("list") ?: JSONArray() }
     suspend fun plusRemove(list: String, id: String): JSONArray = JSONObject(call("/api/settings/plus/list/" + list + "/" + enc(id), "DELETE")).optJSONArray("list") ?: JSONArray()
+    suspend fun spPriv(): JSONObject = JSONObject(call("/api/privacy-controls"))
+    suspend fun spPrivAct(action: String, did: String) { call("/api/privacy-controls", "POST", JSONObject().put("action", action).put("did", did)) }
+    suspend fun spPrivWords(words: List<String>) { call("/api/privacy-controls", "POST", JSONObject().put("words", JSONArray(words))) }
+    suspend fun spClose(): JSONObject = JSONObject(call("/api/close-friends"))
+    suspend fun spCloseSet(did: String, on: Boolean) { call("/api/close-friends", "POST", JSONObject().put("did", did).put("on", on)) }
 
     suspend fun createPost(text: String, mode: String, mime: String?, size: Long, name: String, story: Boolean, parent: String = ""): Pair<String, String?> {
         val b = JSONObject().put("text", text).put("accessMode", mode)

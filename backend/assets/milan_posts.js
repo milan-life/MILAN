@@ -970,6 +970,14 @@ module.exports = function (app, pool, dwnSpaceDir, path, fs, checkQuota) {
       if (scope === "saved") { var se = engineByDid(d.did); if (se && se.space === d.space_id) { var sf = await readSavedFull(se, d.space_id), sc = String(req.query.col || ""), scol = sc ? sf.cols.find(function (c) { return c.id === sc; }) : null; (scol ? scol.ids : sf.ids).forEach(function (x) { savedSet[x] = 1; }); } }
       var seen = {};
       sources = sources.filter(function (x) { if (seen[x]) return false; seen[x] = 1; return true; });
+      /* MILAN-PRIVATE-PROFILE: private and connections-only profiles appear in public lists only to their friends; on error, hide rather than leak */
+      if (scope === "public" || scope === "tag" || scope === "tagged") {
+        try {
+          var visMap = app.locals.milanVisibilityOf ? await app.locals.milanVisibilityOf(sources) : {}, frSet = {};
+          (await friendDids(d.did)).forEach(function (x) { frSet[x] = 1; });
+          sources = sources.filter(function (x) { var v = visMap[x] || "public"; return x === d.did || v === "public" || !!frSet[x]; });
+        } catch (e) { console.error("visibility filter:", e.message); sources = [d.did]; }
+      }
       if (scope === "home" || scope === "public") { var me0 = engineByDid(d.did); if (me0 && me0.space === d.space_id) { var mu0 = (await readPriv(me0, d.space_id)).muted; if (mu0.length) sources = sources.filter(function (x) { return x === d.did || mu0.indexOf(x) < 0; }); } }
       var lists = await Promise.all(sources.map(async function (did) {
         var eng = engineByDid(did);

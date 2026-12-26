@@ -358,7 +358,7 @@ private val SP_UI = mapOf(
 private fun spTitle(page: String): String = when (page) {
     "plus:status" -> "Account status"; "plus:time" -> "Time management"; "plus:story" -> "Story, sharing and location"
     "plus:interactions" -> "Tags, mentions and comments"; "plus:content" -> "Content preferences"; "plus:media" -> "App and media"
-    "plus:hiddenWords" -> "Hidden words"; "plus:list:restricted" -> "Restricted"; "plus:list:muted" -> "Muted"; "plus:list:favorites" -> "Favorites"
+    "plus:hiddenWords", "plus:words" -> "Hidden words"; "plus:close" -> "Close Friends"; "plus:dwn:muted" -> "Muted"; "plus:dwn:restricted" -> "Restricted"; "plus:list:restricted" -> "Restricted"; "plus:list:muted" -> "Muted"; "plus:list:favorites" -> "Favorites"
     else -> "Settings"
 }
 
@@ -392,6 +392,13 @@ private fun SpHome(onLogout: () -> Unit, onAuthFail: () -> Unit, open: (String) 
     var q by remember { mutableStateOf("") }
     var info by remember { mutableStateOf<JSONObject?>(null) }
     LaunchedEffect(Unit) { try { info = Api.settingsPlus() } catch (e: AuthException) { onAuthFail() } catch (e: Exception) { } }
+    var priv by remember { mutableStateOf<JSONObject?>(null) }
+    var closeN by remember { mutableStateOf("") }
+    LaunchedEffect(Unit) {
+        try { priv = Api.spPriv() } catch (e: Exception) { }
+        try { closeN = (Api.spClose().optJSONArray("dids")?.length() ?: 0).takeIf { it > 0 }?.toString() ?: "" } catch (e: Exception) { }
+    }
+    fun dcnt(n: String): String = spDids(priv?.optJSONArray(n)).size.takeIf { it > 0 }?.toString() ?: ""
     val pr = info?.optJSONObject("privacy"); val lists = info?.optJSONObject("plus")?.optJSONObject("lists")
     fun cnt(n: String): String = lists?.optJSONArray(n)?.length()?.takeIf { it > 0 }?.toString() ?: ""
     val vis = when (pr?.optString("profileVisibility")) { "private" -> "Private"; "connections" -> "Connections"; "public" -> "Public"; else -> "" }
@@ -399,9 +406,9 @@ private fun SpHome(onLogout: () -> Unit, onAuthFail: () -> Unit, open: (String) 
     val groups = listOf(
         "Your account" to listOf(SpItem("account", "Account", Icons.Rounded.AccountCircle), SpItem("password", "Password and security", Icons.Rounded.Key), SpItem("plus:status", "Account status", Icons.Rounded.VerifiedUser)),
         "How you use MILAN" to listOf(SpItem("notif", "Notifications", Icons.Rounded.Notifications), SpItem("plus:time", "Time management", Icons.Rounded.Timer)),
-        "Who can see your content" to listOf(SpItem("privacy", "Profile privacy and activity status", Icons.Rounded.Lock, vis), SpItem("plus:story", "Story, sharing and location", Icons.Rounded.AutoStories), SpItem("blocked", "Blocked", Icons.Rounded.Block, blocked)),
-        "How others can interact with you" to listOf(SpItem("privacy", "Messages and friend requests", Icons.Rounded.Chat), SpItem("plus:interactions", "Tags, mentions and comments", Icons.Rounded.AlternateEmail), SpItem("plus:list:restricted", "Restricted", Icons.Rounded.PersonOff, cnt("restricted")), SpItem("plus:hiddenWords", "Hidden words", Icons.Rounded.TextFields)),
-        "What you see" to listOf(SpItem("plus:list:favorites", "Favorites", Icons.Rounded.Star, cnt("favorites")), SpItem("plus:list:muted", "Muted", Icons.Rounded.NotificationsOff, cnt("muted")), SpItem("plus:content", "Content preferences and like counts", Icons.Rounded.Tune)),
+        "Who can see your content" to listOf(SpItem("privacy", "Profile privacy and activity status", Icons.Rounded.Lock, vis), SpItem("plus:close", "Close Friends", Icons.Rounded.Stars, closeN), SpItem("plus:story", "Story, sharing and location", Icons.Rounded.AutoStories), SpItem("blocked", "Blocked", Icons.Rounded.Block, blocked)),
+        "How others can interact with you" to listOf(SpItem("privacy", "Messages and friend requests", Icons.Rounded.Chat), SpItem("plus:interactions", "Tags, mentions and comments", Icons.Rounded.AlternateEmail), SpItem("plus:dwn:restricted", "Restricted", Icons.Rounded.PersonOff, dcnt("restricted")), SpItem("plus:words", "Hidden words", Icons.Rounded.TextFields)),
+        "What you see" to listOf(SpItem("plus:list:favorites", "Favorites", Icons.Rounded.Star, cnt("favorites")), SpItem("plus:dwn:muted", "Muted", Icons.Rounded.NotificationsOff, dcnt("muted")), SpItem("plus:content", "Content preferences and like counts", Icons.Rounded.Tune)),
         "Your app and media" to listOf(SpItem("sys:perm", "Device permissions", Icons.Rounded.Smartphone), SpItem("data", "Download your data", Icons.Rounded.Download), SpItem("plus:media", "Accessibility, data usage and media quality", Icons.Rounded.DataUsage), SpItem("account", "Language", Icons.Rounded.Language)),
         "More info and support" to listOf(SpItem("sys:help", "Help", Icons.Rounded.HelpOutline), SpItem("sys:privacy", "Privacy Center", Icons.Rounded.Shield), SpItem("about", "About MILAN", Icons.Rounded.Info), SpItem("delete", "Delete account", Icons.Rounded.DeleteForever)))
     fun go(k: String) {
@@ -442,7 +449,9 @@ private fun SpPage(page: String, onAuthFail: () -> Unit) {
     when {
         page == "status" -> SpStatus(onAuthFail)
         page.startsWith("list:") -> SpList(page.removePrefix("list:"), onAuthFail)
-        page == "hiddenWords" -> SpHidden(onAuthFail)
+        page == "hiddenWords" || page == "words" -> SpWords(onAuthFail)
+        page == "close" -> SpClose(onAuthFail)
+        page.startsWith("dwn:") -> SpDwnList(page.removePrefix("dwn:"), onAuthFail)
         else -> SpSection(page, onAuthFail)
     }
 }
@@ -570,6 +579,142 @@ private fun SpStatus(onAuthFail: () -> Unit) {
             Column(Modifier.padding(start = 14.dp)) {
                 Text(if (good) "Your account is in good standing" else "Your account has restrictions", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
                 Text(s.optString("message", "There are no restrictions on your account."), color = MT.c(0x99FFFFFF), fontSize = 13.sp)
+            }
+        }
+    }
+}
+
+/* MILAN-SETTINGS-STEP4: Close Friends, and Muted / Restricted / Hidden words on the DWN privacy controls (/api/privacy-controls) */
+private val SP_DID = Regex("^did:milan:[0-9a-f]{32}$")
+private fun spDids(a: org.json.JSONArray?): List<Pair<String, String>> {
+    if (a == null) return emptyList()
+    return (0 until a.length()).mapNotNull { i ->
+        val o = a.optJSONObject(i)
+        if (o != null) { val d = o.optString("did"); if (d.isEmpty()) null else d to o.optString("name") }
+        else { val s = a.optString(i); if (s.startsWith("did:")) s to "" else null }
+    }
+}
+private fun spWordsOf(o: JSONObject): List<String> {
+    val a = o.optJSONArray("words") ?: return emptyList()
+    return (0 until a.length()).mapNotNull { i -> val j = a.optJSONObject(i); val s = if (j != null) j.optString("word").ifEmpty { j.optString("text") } else a.optString(i); s.trim().ifEmpty { null } }
+}
+
+@Composable
+private fun SpPerson(did: String, name: String, trailing: @Composable () -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(start = 18.dp, end = 6.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(38.dp).clip(RoundedCornerShape(19.dp)).background(MT.c(0x2634D399)), contentAlignment = Alignment.Center) {
+            Text(name.ifBlank { "M" }.take(1).uppercase(), color = Color.White, fontWeight = FontWeight.Bold)
+        }
+        Column(Modifier.weight(1f).padding(start = 12.dp)) {
+            Text(name.ifBlank { "MILAN user" }, color = Color.White, fontSize = 15.sp, maxLines = 1)
+            Text(did, color = MT.c(0x80FFFFFF), fontSize = 11.sp, maxLines = 1)
+        }
+        trailing()
+    }
+}
+
+@Composable
+private fun SpClose(onAuthFail: () -> Unit) {
+    val ctx = LocalContext.current; val scope = rememberCoroutineScope()
+    var data by remember { mutableStateOf<JSONObject?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { try { data = Api.spClose() } catch (e: AuthException) { onAuthFail() } catch (e: Exception) { data = JSONObject() } }
+    val d = data ?: run { Busy(); return }
+    val fr = d.optJSONArray("friends") ?: org.json.JSONArray()
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
+        Text("Stories you share to Close Friends are seen only by people on this list. Only your friends can be added, and nobody is told.", color = MT.c(0x99FFFFFF), fontSize = 13.sp, modifier = Modifier.padding(horizontal = 18.dp, vertical = 8.dp))
+        if (fr.length() == 0) Text("You have no friends on MILAN yet. Connect with people to build your Close Friends list.", color = MT.c(0x66FFFFFF), fontSize = 13.sp, modifier = Modifier.padding(18.dp))
+        for (i in 0 until fr.length()) {
+            val f = fr.optJSONObject(i) ?: continue
+            val did = f.optString("did"); val on = f.optBoolean("close")
+            SpPerson(did, f.optString("name")) {
+                Switch(checked = on, enabled = !busy, onCheckedChange = { v ->
+                    busy = true
+                    scope.launch {
+                        try { Api.spCloseSet(did, v); data = Api.spClose() }
+                        catch (e: AuthException) { onAuthFail() }
+                        catch (e: Exception) { android.widget.Toast.makeText(ctx, e.message ?: "Could not update Close Friends.", android.widget.Toast.LENGTH_SHORT).show() }
+                        busy = false
+                    }
+                }, colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = Ok))
+            }
+        }
+    }
+}
+
+@Composable
+private fun SpDwnList(kind: String, onAuthFail: () -> Unit) {
+    val ctx = LocalContext.current; val scope = rememberCoroutineScope()
+    var items by remember { mutableStateOf<List<Pair<String, String>>?>(null) }
+    var input by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    LaunchedEffect(kind) { try { items = spDids(Api.spPriv().optJSONArray(kind)) } catch (e: AuthException) { onAuthFail() } catch (e: Exception) { items = emptyList() } }
+    val l = items ?: run { Busy(); return }
+    val on = if (kind == "muted") "mute" else "restrict"
+    val off = if (kind == "muted") "unmute" else "unrestrict"
+    fun act(action: String, did: String) {
+        busy = true
+        scope.launch {
+            try { Api.spPrivAct(action, did); items = spDids(Api.spPriv().optJSONArray(kind)); if (action == on) input = "" }
+            catch (e: AuthException) { onAuthFail() }
+            catch (e: Exception) { android.widget.Toast.makeText(ctx, e.message ?: "Something went wrong.", android.widget.Toast.LENGTH_SHORT).show() }
+            busy = false
+        }
+    }
+    val about = if (kind == "muted") "Posts from muted accounts are left out of your feed. Saved in your own DWN space, and they are not told."
+        else "Restricted people are limited in how they can interact with you. Saved in your own DWN space, and they are not told."
+    val valid = SP_DID.matches(input.trim())
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
+        Text(about, color = MT.c(0x99FFFFFF), fontSize = 13.sp, modifier = Modifier.padding(horizontal = 18.dp, vertical = 8.dp))
+        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            OutlinedTextField(value = input, onValueChange = { input = it }, singleLine = true, label = { Text("MILAN DID (did:milan:...)") }, modifier = Modifier.weight(1f),
+                colors = OutlinedTextFieldDefaults.colors(focusedTextColor = Color.White, unfocusedTextColor = Color.White, focusedBorderColor = Ok, unfocusedBorderColor = MT.c(0x33FFFFFF), focusedLabelColor = Ok, unfocusedLabelColor = MT.c(0x99FFFFFF), cursorColor = Ok))
+            TextButton(enabled = !busy && valid, onClick = { act(on, input.trim()) }) { Text("Add", color = if (valid) Ok else MT.c(0x55FFFFFF), fontWeight = FontWeight.Bold) }
+        }
+        if (l.isEmpty()) Text("Nobody here yet.", color = MT.c(0x66FFFFFF), fontSize = 13.sp, modifier = Modifier.padding(18.dp))
+        l.forEach { (did, name) ->
+            SpPerson(did, name) { IconButton(enabled = !busy, onClick = { act(off, did) }) { MIcon(Icons.Rounded.Close, contentDescription = "Remove", tint = MT.c(0x99FFFFFF), modifier = Modifier.size(20.dp)) } }
+        }
+    }
+}
+
+@Composable
+private fun SpWords(onAuthFail: () -> Unit) {
+    val ctx = LocalContext.current; val scope = rememberCoroutineScope()
+    var sw by remember { mutableStateOf<JSONObject?>(null) }
+    var words by remember { mutableStateOf<List<String>?>(null) }
+    var word by remember { mutableStateOf("") }
+    LaunchedEffect(Unit) {
+        try { sw = Api.settingsPlus().optJSONObject("plus")?.optJSONObject("hiddenWords") ?: JSONObject(); words = spWordsOf(Api.spPriv()) }
+        catch (e: AuthException) { onAuthFail() }
+        catch (e: Exception) { if (sw == null) sw = JSONObject(); if (words == null) words = emptyList() }
+    }
+    val s = sw; val w = words
+    if (s == null || w == null) { Busy(); return }
+    fun toast(e: Exception) { android.widget.Toast.makeText(ctx, e.message ?: "Could not save.", android.widget.Toast.LENGTH_SHORT).show() }
+    fun putSw(k: String, v: Boolean) {
+        val before = s; sw = JSONObject(s.toString()).put(k, v)
+        scope.launch { try { Api.savePlus("hiddenWords", JSONObject().put(k, v)) } catch (e: AuthException) { onAuthFail() } catch (e: Exception) { sw = before; toast(e) } }
+    }
+    fun putWords(n: List<String>) {
+        val before = w; words = n
+        scope.launch { try { Api.spPrivWords(n) } catch (e: AuthException) { onAuthFail() } catch (e: Exception) { words = before; toast(e) } }
+    }
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
+        SpSwitch("Hide offensive comments", "Comments that look offensive are hidden from your posts", s.optBoolean("filterOffensive", true)) { v -> putSw("filterOffensive", v) }
+        SpSwitch("Apply to message requests", "Message requests with your hidden words are moved out of your inbox", s.optBoolean("applyToMessages", true)) { v -> putSw("applyToMessages", v) }
+        Text("Custom words and phrases", color = MT.c(0x99FFFFFF), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 18.dp, top = 18.dp))
+        Text("Saved in your own DWN space, up to 100 words.", color = MT.c(0x66FFFFFF), fontSize = 12.sp, modifier = Modifier.padding(start = 18.dp, bottom = 6.dp))
+        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+            OutlinedTextField(value = word, onValueChange = { word = it.take(30) }, singleLine = true, label = { Text("Add a word or phrase") }, modifier = Modifier.weight(1f),
+                colors = OutlinedTextFieldDefaults.colors(focusedTextColor = Color.White, unfocusedTextColor = Color.White, focusedBorderColor = Ok, unfocusedBorderColor = MT.c(0x33FFFFFF), focusedLabelColor = Ok, unfocusedLabelColor = MT.c(0x99FFFFFF), cursorColor = Ok))
+            TextButton(onClick = { val x = word.trim().lowercase(); if (x.isNotEmpty() && x !in w && w.size < 100) { putWords(w + x); word = "" } }) { Text("Add", color = Ok, fontWeight = FontWeight.Bold) }
+        }
+        if (w.isEmpty()) Text("No custom words yet.", color = MT.c(0x66FFFFFF), fontSize = 13.sp, modifier = Modifier.padding(18.dp))
+        w.forEach { x ->
+            Row(Modifier.fillMaxWidth().padding(start = 18.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(x, color = Color.White, fontSize = 15.sp, modifier = Modifier.weight(1f))
+                IconButton(onClick = { putWords(w - x) }) { MIcon(Icons.Rounded.Close, contentDescription = "Remove", tint = MT.c(0x99FFFFFF), modifier = Modifier.size(20.dp)) }
             }
         }
     }

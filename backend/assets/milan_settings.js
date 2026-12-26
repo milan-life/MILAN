@@ -157,6 +157,14 @@ module.exports = function (app, pool, jwt, JWT_SECRET, bcrypt) {
     p.lists[name] = p.lists[name].filter(function (x) { return (x.did || x.email) !== id; });
     s.plus = p; await save(u, s); res.json({ ok: true, list: p.lists[name] });
   }));
+  /* MILAN-PRIVATE-PROFILE: profile visibility for many DIDs at once (missing settings mean public) */
+  app.locals.milanVisibilityOf = async function (dids) {
+    var out = {}; dids = (dids || []).filter(function (x) { return typeof x === "string"; }).slice(0, 5000);
+    if (!dids.length) return out;
+    var [r] = await pool.query("SELECT u.did, s.data FROM users u JOIN user_settings s ON s.user_id = u.id WHERE u.did IN (?)", [dids]);
+    r.forEach(function (row) { try { var x = JSON.parse(row.data) || {}; out[row.did] = (x.privacy && x.privacy.profileVisibility) || "public"; } catch (e) {} });
+    return out;
+  };
   /* Feed, posts and chat read a user's settings through this to enforce them. */
   app.locals.milanSettingsOf = async function (userId) {
     var [r] = await pool.execute("SELECT data FROM user_settings WHERE user_id = ?", [userId]);
