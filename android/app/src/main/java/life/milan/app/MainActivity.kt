@@ -216,6 +216,7 @@ fun MainScreen(onAuthFail: () -> Unit, onLogout: () -> Unit) {
             Column(Modifier.weight(1f).fillMaxHeight().background(Bg)) {
             if (tab != 1 && !ChameleonNav.open.value) MilanTopBar(unread, onHeart = { clearOverlays(); notifOpen = true; unread = 0 }, onMenu = { scope.launch { drawer.open() } })
             if (tab == 0 && !notifOpen && !settingsOpen && !ChameleonNav.open.value) StoriesRow(me, onAuthFail)
+            if (tab == 0 && !notifOpen && !settingsOpen && !ChameleonNav.open.value) LiveNowRow()
             Box(Modifier.weight(1f).fillMaxWidth().pullToRefresh(isRefreshing = globalBusy, state = globalPull, enabled = globalPullOn, onRefresh = { globalHaptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress); globalBusy = true })) {
                 val reelMode = remember { intArrayOf(0) }.also { if (tab <= 1) it[0] = tab }[0]
                 val reelActive = !GamesNav.open.value && tab <= 1 && !notifOpen && !settingsOpen && !drawer.isOpen && openUser == null && !StorageNav.open.value && !AiNav.open.value && !NotifPrefs.open.value && !TravelNav.open.value && !MusicNav.open.value && !ChameleonNav.open.value && !VerifyNav.open.value && !StoryNav.open.value

@@ -1271,6 +1271,106 @@ app.delete("/api/supervision/:did", async function (req, res) {
     res.json({ ok: true });
   } catch (e) { console.error("supervision end:", e.message); if (!res.headersSent) res.status(500).json({ error: "Could not end supervision." }); }
 });
+/* MILAN-LIVE-BROADCAST: a host sends camera and microphone straight to up to 10 viewers (WebRTC through MILAN's TURN); the server only relays signalling, comments and hearts */
+var lives = new Map(), LIVE_MAX = 10, __liveHeart = new Map();
+function liveOfHost(did) { var f = null; lives.forEach(function (l) { if (l.host === did) f = l; }); return f; }
+function liveMember(l, did) { return l.host === did || l.viewers.indexOf(did) > -1; }
+function livePushAll(l, obj, except) { [l.host].concat(l.viewers).forEach(function (d) { if (d !== except) callPush(d, obj); }); }
+function liveStop(l) { if (!lives.has(l.id)) return; lives.delete(l.id); l.viewers.forEach(function (d) { callPush(d, { kind: "live-end", liveId: l.id }); }); }
+setInterval(function () { var now = Date.now(); lives.forEach(function (l) { if (now - l.ping > 60000 || now - l.at > 4 * 3600 * 1000) liveStop(l); }); }, 15000).unref();
+app.post("/api/golive/start", async function (req, res) {
+  try {
+    var me = await spMe(req); if (!me) return res.status(401).json({ error: "Please sign in again." });
+    var old = liveOfHost(me.did); if (old) liveStop(old);
+    var title = String((req.body || {}).title || "").replace(/[\u0000-\u001F]/g, "").trim().slice(0, 80);
+    var id = crypto.randomBytes(9).toString("hex");
+    var l = { id: id, host: me.did, hostName: await roomName(me.did), title: title, viewers: [], names: {}, comments: [], at: Date.now(), ping: Date.now() };
+    l.names[me.did] = l.hostName; lives.set(id, l);
+    res.json({ liveId: id });
+  } catch (e) { console.error("live start:", e.message); if (!res.headersSent) res.status(500).json({ error: "Could not go live." }); }
+});
+app.get("/api/golive/now", async function (req, res) {
+  try {
+    var me = await spMe(req); if (!me) return res.status(401).json({ error: "Please sign in again." });
+    res.set("Cache-Control", "no-store");
+    var list = []; lives.forEach(function (l) { list.push({ id: l.id, host: l.host, name: l.hostName, title: l.title, viewers: l.viewers.length, at: l.at, mine: l.host === me.did }); });
+    list.sort(function (x, y) { return y.at - x.at; });
+    res.json({ items: list.slice(0, 30) });
+  } catch (e) { if (!res.headersSent) res.status(500).json({ error: "Could not load lives." }); }
+});
+app.post("/api/golive/:id/join", async function (req, res) {
+  try {
+    var me = await spMe(req); if (!me) return res.status(401).json({ error: "Please sign in again." });
+    var l = lives.get(String(req.params.id || "")); if (!l) return res.status(404).json({ error: "This live has ended." });
+    if (l.host === me.did) return res.status(400).json({ error: "This is your own live." });
+    if (l.viewers.indexOf(me.did) < 0) {
+      if (l.viewers.length >= LIVE_MAX) return res.status(409).json({ error: "This live is full right now. Try again in a little while." });
+      l.viewers.push(me.did); l.names[me.did] = await roomName(me.did);
+      livePushAll(l, { kind: "live-count", liveId: l.id, viewers: l.viewers.length }, l.host);
+    }
+    callPush(l.host, { kind: "live-viewer", liveId: l.id, did: me.did, name: l.names[me.did], viewers: l.viewers.length });
+    res.json({ liveId: l.id, host: l.host, hostName: l.hostName, title: l.title, viewers: l.viewers.length, comments: l.comments.slice(-20) });
+  } catch (e) { console.error("live join:", e.message); if (!res.headersSent) res.status(500).json({ error: "Could not join the live." }); }
+});
+app.post("/api/golive/:id/leave", async function (req, res) {
+  try {
+    var me = await spMe(req); if (!me) return res.status(401).json({ error: "Please sign in again." });
+    var l = lives.get(String(req.params.id || ""));
+    if (l && l.viewers.indexOf(me.did) > -1) {
+      l.viewers = l.viewers.filter(function (d) { return d !== me.did; });
+      callPush(l.host, { kind: "live-left", liveId: l.id, did: me.did, viewers: l.viewers.length });
+      livePushAll(l, { kind: "live-count", liveId: l.id, viewers: l.viewers.length }, l.host);
+    }
+    res.json({ ok: true });
+  } catch (e) { if (!res.headersSent) res.status(500).json({ error: "Failed." }); }
+});
+app.post("/api/golive/:id/end", async function (req, res) {
+  try {
+    var me = await spMe(req); if (!me) return res.status(401).json({ error: "Please sign in again." });
+    var l = lives.get(String(req.params.id || "")); if (l && l.host === me.did) liveStop(l);
+    res.json({ ok: true });
+  } catch (e) { if (!res.headersSent) res.status(500).json({ error: "Failed." }); }
+});
+app.post("/api/golive/:id/ping", async function (req, res) {
+  try {
+    var me = await spMe(req); if (!me) return res.status(401).json({ error: "Please sign in again." });
+    var l = lives.get(String(req.params.id || "")); if (!l || l.host !== me.did) return res.status(404).json({ error: "This live has ended." });
+    l.ping = Date.now(); res.json({ viewers: l.viewers.length });
+  } catch (e) { if (!res.headersSent) res.status(500).json({ error: "Failed." }); }
+});
+app.post("/api/golive/:id/signal", async function (req, res) {
+  try {
+    var me = await spMe(req); if (!me) return res.status(401).json({ error: "Please sign in again." });
+    var l = lives.get(String(req.params.id || "")); if (!l || !liveMember(l, me.did)) return res.status(404).json({ error: "This live has ended." });
+    var b = req.body || {}, to = String(b.to || ""), kind = String(b.kind || ""), data = b.data && typeof b.data === "object" ? b.data : null;
+    var okPair = (me.did === l.host && l.viewers.indexOf(to) > -1) || (to === l.host && l.viewers.indexOf(me.did) > -1);
+    if (!okPair || ["offer", "answer", "ice"].indexOf(kind) < 0 || !data) return res.status(400).json({ error: "Bad signal." });
+    if (JSON.stringify(data).length > 20000) return res.status(413).json({ error: "Live data too large." });
+    callPush(to, { kind: "live-signal", liveId: l.id, from: me.did, sig: kind, data: data });
+    res.json({ ok: true });
+  } catch (e) { if (!res.headersSent) res.status(500).json({ error: "Signal failed." }); }
+});
+app.post("/api/golive/:id/comment", async function (req, res) {
+  try {
+    var me = await spMe(req); if (!me) return res.status(401).json({ error: "Please sign in again." });
+    var l = lives.get(String(req.params.id || "")); if (!l || !liveMember(l, me.did)) return res.status(404).json({ error: "This live has ended." });
+    var text = String((req.body || {}).text || "").replace(/[\u0000-\u001F]/g, " ").trim().slice(0, 150);
+    if (!text) return res.status(400).json({ error: "Write a comment first." });
+    var c = { name: l.names[me.did] || "MILAN user", text: text };
+    l.comments.push(c); if (l.comments.length > 50) l.comments.shift();
+    livePushAll(l, { kind: "live-comment", liveId: l.id, name: c.name, text: c.text });
+    res.json({ ok: true });
+  } catch (e) { if (!res.headersSent) res.status(500).json({ error: "Could not send the comment." }); }
+});
+app.post("/api/golive/:id/heart", async function (req, res) {
+  try {
+    var me = await spMe(req); if (!me) return res.status(401).json({ error: "Please sign in again." });
+    var l = lives.get(String(req.params.id || "")); if (!l || !liveMember(l, me.did)) return res.status(404).json({ error: "This live has ended." });
+    var now = Date.now(), last = __liveHeart.get(me.did) || 0;
+    if (now - last > 250) { __liveHeart.set(me.did, now); if (__liveHeart.size > 20000) __liveHeart.clear(); livePushAll(l, { kind: "live-heart", liveId: l.id }); }
+    res.json({ ok: true });
+  } catch (e) { if (!res.headersSent) res.status(500).json({ error: "Failed." }); }
+});
 var MILAN_SEO = ["hindi-ai-chatbot", "chameleon-private-browser", "best-social-media-apps", "milan-guides", "privacy", "terms", "refund-policy", "cookie-policy", "security-policy", "disclaimer", "contact", "about", "milan-vs-instagram", "milan-vs-sharechat", "milan-vs-moj", "hi-social-media-se-paise-kaise-kamaye", "hi-bina-ads-wala-social-media", "hi-decentralized-social-media-kya-hai", "instagram-alternative", "decentralized-social-media", "private-social-media", "indian-social-media-app", "web5", "earn-money-with-content", "earn-money-without-followers", "set-your-own-price-for-content", "web5-data-ownership", "earn-money-from-reels", "earn-money-from-pdf-notes-files", "earn-money-from-writing", "small-creators-india-earn-online", "creator-economy-without-ads", "control-your-content-before-sharing", "ja-ad-free-sns", "ja-decentralized-sns", "ja-sns-side-income", "pt-rede-social-sem-anuncios", "pt-rede-social-descentralizada", "pt-renda-extra-redes-sociais", "de-soziales-netzwerk-ohne-werbung", "de-dezentrales-soziales-netzwerk", "de-nebeneinkommen-social-media", "es-red-social-sin-anuncios", "es-red-social-descentralizada", "es-ingresos-extra-redes-sociales", "fr-reseau-social-sans-publicite", "fr-reseau-social-decentralise", "fr-revenu-complementaire-reseaux-sociaux", "ar-ad-free-social-network", "ar-decentralized-social-network", "ar-extra-income-social-media", "vi-mang-xa-hoi-khong-quang-cao", "vi-mang-xa-hoi-phi-tap-trung", "vi-thu-nhap-them-mang-xa-hoi", "it-social-network-senza-pubblicita", "it-social-network-decentralizzato", "it-guadagnare-extra-social", "id-media-sosial-tanpa-iklan", "id-media-sosial-terdesentralisasi", "id-penghasilan-tambahan-media-sosial", "ru-socialnaya-set-bez-reklamy", "ru-decentralizovannaya-socialnaya-set", "ru-dopolnitelnyj-dohod-v-socsetyah", "zh-ad-free-social-network", "zh-decentralized-social-network", "zh-social-media-side-income", "ko-ad-free-social-network", "ko-decentralized-social-network", "ko-social-media-side-income"];
 app.get(MILAN_SEO.map(function (x) { return "/" + x; }), function (req, res) {
   res.set("Cache-Control", "public, max-age=600");

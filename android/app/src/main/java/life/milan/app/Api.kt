@@ -317,6 +317,17 @@ object Api {
     suspend fun roomDecline(id: String): JSONObject = JSONObject(call("/api/rooms/" + enc(id) + "/decline", "POST", JSONObject()))
     suspend fun roomSignal(id: String, to: String, kind: String, data: JSONObject): JSONObject = JSONObject(call("/api/rooms/" + enc(id) + "/signal", "POST", JSONObject().put("to", to).put("kind", kind).put("data", data)))
     suspend fun roomFriends(): JSONArray = JSONObject(call("/api/rooms/friends")).optJSONArray("items") ?: JSONArray()
+    /* MILAN-LIVE-BROADCAST */
+    suspend fun liveIce(): JSONArray? { val raw = call("/api/calls/ice").trim(); return if (raw.startsWith("[")) JSONArray(raw) else JSONObject(raw).let { it.optJSONArray("iceServers") ?: it.optJSONArray("ice") ?: it.optJSONArray("servers") } }
+    suspend fun liveStart(title: String): JSONObject = JSONObject(call("/api/golive/start", "POST", JSONObject().put("title", title)))
+    suspend fun liveNow(): JSONArray = JSONObject(call("/api/golive/now")).optJSONArray("items") ?: JSONArray()
+    suspend fun liveJoin(id: String): JSONObject = JSONObject(call("/api/golive/" + enc(id) + "/join", "POST", JSONObject()))
+    suspend fun liveLeave(id: String) { call("/api/golive/" + enc(id) + "/leave", "POST", JSONObject()) }
+    suspend fun liveEnd(id: String) { call("/api/golive/" + enc(id) + "/end", "POST", JSONObject()) }
+    suspend fun livePing(id: String): JSONObject = JSONObject(call("/api/golive/" + enc(id) + "/ping", "POST", JSONObject()))
+    suspend fun liveSignal(id: String, to: String, kind: String, data: JSONObject) { call("/api/golive/" + enc(id) + "/signal", "POST", JSONObject().put("to", to).put("kind", kind).put("data", data)) }
+    suspend fun liveComment(id: String, text: String) { call("/api/golive/" + enc(id) + "/comment", "POST", JSONObject().put("text", text)) }
+    suspend fun liveHeart(id: String) { call("/api/golive/" + enc(id) + "/heart", "POST", JSONObject()) }
     /* MILAN-SHOP */
     suspend fun shopList(q: String, cat: String): JSONArray = JSONObject(call("/api/shop/products?q=" + enc(q) + "&cat=" + enc(cat))).optJSONArray("items") ?: JSONArray()
     suspend fun shopMine(): JSONArray = JSONObject(call("/api/shop/mine")).optJSONArray("items") ?: JSONArray()

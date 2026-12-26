@@ -158,6 +158,7 @@ object CallEngine {
     fun groupSetIceJson(a: JSONArray?) { val l = parseIce(a); if (l.isNotEmpty()) ice = l }
     fun groupPrepare(ctx: Context, video: Boolean) { init(ctx); if (audioTrack == null) startMedia(video); CallNav.localReady.value = localVideo != null }
     fun groupDetach() { try { pc?.close() } catch (e: Exception) { }; pc = null; remoteVideoTrack = null; CallNav.remoteVideo.value = false; stopRing() }
+    fun livePrepare(ctx: Context) { init(ctx) }
 
     private open class Sdp(val ok: (SessionDescription?) -> Unit = {}) : SdpObserver {
         override fun onCreateSuccess(d: SessionDescription?) { ok(d) }
@@ -517,11 +518,12 @@ fun CallHost() {
             if (CallNav.state.value == "idle") AppFg.awaitOn()
             try {
                 val evs = Api.callPoll()
-                for (i in 0 until evs.length()) evs.optJSONObject(i)?.let { if (it.optString("kind").startsWith("room-")) GroupCall.onEvent(ctx, it) else CallEngine.onEvent(ctx, it) }
+                for (i in 0 until evs.length()) evs.optJSONObject(i)?.let { if (it.optString("kind").startsWith("live-")) LiveEngine.onEvent(ctx, it) else if (it.optString("kind").startsWith("room-")) GroupCall.onEvent(ctx, it) else CallEngine.onEvent(ctx, it) }
             } catch (e: AuthException) { delay(10000) } catch (e: Exception) { delay(3000) }
         }
     }
     if (CallNav.state.value != "idle") { if (CallNav.mini.value && CallNav.state.value != "incoming") CallMini() else CallScreen() }
+    if (LiveNav.open.value) LiveScreen()
 }
 
 @Composable
