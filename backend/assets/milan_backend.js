@@ -6,6 +6,21 @@ var jwt = require("jsonwebtoken");
 var mysql = require("mysql2/promise");
 var crypto = require("crypto");
 var app = express();
+/* MILAN-ONE-SESSIONS: every sign-in is its own session; a signed-out session, or a sign-in from before "log out of all other devices", is refused here before any route runs */
+var __sessRevoked = new Set(), __sessAfter = new Map(), __sessTouch = new Map();
+app.use(function (req, res, next) {
+  var h = String(req.headers.authorization || "");
+  if (h.indexOf("Bearer ") !== 0) return next();
+  var d; try { d = jwt.verify(h.slice(7), JWT_SECRET); } catch (e) { return next(); }
+  if (!d || !d.did) return next();
+  var af = __sessAfter.get(String(d.did)) || 0;
+  if ((d.jti && __sessRevoked.has(d.jti)) || (af && (d.iat || 0) < af)) return res.status(401).json({ error: "You were signed out of this device." });
+  if (d.jti) {
+    var now = Date.now(), lt = __sessTouch.get(d.jti) || 0;
+    if (now - lt > 300000) { __sessTouch.set(d.jti, now); if (__sessTouch.size > 50000) __sessTouch.clear(); try { pool.execute("UPDATE milan_sessions SET last_seen = NOW() WHERE jti = ?", [d.jti]).catch(function () {}); } catch (e) {} }
+  }
+  next();
+});
 /* MILAN-VISIBILITY: robots.txt with sitemaps, llms.txt for AI assistants, IndexNow key */
 /* MILAN-NOINDEX-AUTO: auto-generated live/city/country pages stay open but are kept out of search results */
 app.use(function (req, res, next) { if (/^\/(live|city|country)(\/|$)/.test(req.path)) res.set("X-Robots-Tag", "noindex, follow"); next(); });
@@ -877,7 +892,7 @@ app.post(["/auth/register", "/api/auth/register"], async (req, res) => {
     chProvision(spaceId, did).then(function (ok) { if (ok) return pfSaveProfile(did, { name: name, email: email, did: did, spaceId: spaceId, created: new Date().toISOString() }); }).catch(function () {});
     if (mailReady()) { sendVerifyMail({ id: r.insertId, name: name, email: email }).catch(function (me) { console.error("verify mail failed:", me.message); }); return res.status(201).json({ message: "Account created. Please check your email to verify.", email: email, emailVerificationRequired: true, did: did, space_id: spaceId, deviceToken: jwt.sign({ id: r.insertId, did: did }, JWT_SECRET + ":devreg", { expiresIn: "15m" }) }); }
     await pool.execute("UPDATE users SET email_verified = 1 WHERE id = ?", [r.insertId]);
-    var token = jwt.sign({ id: r.insertId, email, did, space_id: spaceId }, JWT_SECRET, { expiresIn: "7d" });
+    var token = mintToken({ id: r.insertId, email, did, space_id: spaceId }, typeof req === "undefined" ? null : req, "sign-in");
     res.status(201).json({ message: "Registered successfully", id: r.insertId, name, email, did, space_id: spaceId, token });
   } catch (e) { if (e.code === "ER_DUP_ENTRY") return res.status(409).json({ error: "Email already registered" }); console.error(e); res.status(500).json({ error: e.message }); }
 });
@@ -929,7 +944,7 @@ app.post(["/auth/login", "/api/auth/login"], async (req, res) => {
     var ok = await bcrypt.compare(password, u.password_hashed);
     if (!ok) return res.status(401).json({ error: "Invalid password" });
     if (mailReady() && !u.email_verified) return res.status(403).json({ error: "Please verify your email before logging in.", emailVerificationRequired: true, email: u.email });
-    var token = jwt.sign({ id: u.id, email: u.email, did: u.did, space_id: u.space_id }, JWT_SECRET, { expiresIn: "7d" });
+    var token = mintToken({ id: u.id, email: u.email, did: u.did, space_id: u.space_id }, typeof req === "undefined" ? null : req, "sign-in");
     res.json({ token, id: u.id, name: u.name, email: u.email, did: u.did, space_id: u.space_id, dwn: { spaceId: u.space_id, did: u.did } });
   } catch (e) { console.error(e); res.status(500).json({ error: e.message }); }
 });
@@ -981,7 +996,7 @@ app.post("/api/tv/approve", async function (req, res) {
     if (raw.length !== 6 || !v || v.exp < now) return res.status(404).json({ error: "This code is not valid or has expired. Check the code on your TV." });
     if (v.token) return res.status(409).json({ error: "This code was already used." });
     if (!me.id || !me.did || !me.space_id) return res.status(400).json({ error: "Please sign in again on this phone." });
-    v.token = jwt.sign({ id: me.id, email: me.email, did: me.did, space_id: me.space_id }, JWT_SECRET, { expiresIn: "7d" });
+    v.token = mintToken({ id: me.id, email: me.email, did: me.did, space_id: me.space_id }, req, "tv");
     res.json({ ok: true, message: "Your TV is now signed in." });
   } catch (e) { console.error("tv approve:", e.message); if (!res.headersSent) res.status(500).json({ error: "Could not approve the TV." }); }
 });
@@ -1015,6 +1030,69 @@ app.get("/api/pro/dashboard", async function (req, res) {
     };
     res.json({ proType: px.pro_type || "", proCategory: px.pro_category || "", views: v, followers: f, daily: daily });
   } catch (e) { console.error("pro dashboard:", e.message); if (!res.headersSent) res.status(500).json({ error: "Could not load your dashboard." }); }
+});
+/* MILAN-ONE-SESSIONS: MILAN One, the signed-in devices of one account */
+function sessLabel(req, kind) {
+  if (kind === "tv") return "MILAN for TV";
+  var h = req && req.headers ? req.headers : {};
+  var dv = String(h["x-milan-device"] || "").replace(/[^\x20-\x7E]/g, "").trim().slice(0, 60);
+  if (dv) return dv + " (MILAN app)";
+  var ua = String(h["user-agent"] || "");
+  if (/okhttp/i.test(ua)) return "Android phone (MILAN app)";
+  if (/Mozilla/i.test(ua)) return "Web browser";
+  return "Device";
+}
+function mintToken(p, req, kind) {
+  var jti = crypto.randomBytes(9).toString("hex");
+  var tok = jwt.sign(Object.assign({}, p, { jti: jti }), JWT_SECRET, { expiresIn: "7d" });
+  try { pool.execute("INSERT INTO milan_sessions (jti, did, label, kind, last_seen) VALUES (?, ?, ?, ?, NOW())", [jti, String(p.did || ""), sessLabel(req, kind), kind || "sign-in"]).catch(function (e) { console.error("session save:", e.message); }); } catch (e) { console.error("session save:", e.message); }
+  return tok;
+}
+function sessTok(req) {
+  var h = String(req.headers.authorization || ""); if (h.indexOf("Bearer ") !== 0) return null;
+  try { var d = jwt.verify(h.slice(7), JWT_SECRET); return d && d.id && d.did ? d : null; } catch (e) { return null; }
+}
+pool.query("CREATE TABLE IF NOT EXISTS milan_sessions (jti CHAR(18) PRIMARY KEY, did VARCHAR(255) NOT NULL, label VARCHAR(90) NULL, kind VARCHAR(20) NULL, created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, last_seen DATETIME NULL, revoked TINYINT NOT NULL DEFAULT 0, INDEX (did))")
+  .then(function () { return pool.query("CREATE TABLE IF NOT EXISTS milan_logout_after (did VARCHAR(255) PRIMARY KEY, after_sec BIGINT NOT NULL)"); })
+  .then(function () { return pool.query("SELECT jti FROM milan_sessions WHERE revoked = 1 AND created_at > NOW() - INTERVAL 8 DAY"); })
+  .then(function (r) { (r[0] || []).forEach(function (x) { __sessRevoked.add(x.jti); }); return pool.query("SELECT did, after_sec FROM milan_logout_after"); })
+  .then(function (r) { (r[0] || []).forEach(function (x) { __sessAfter.set(String(x.did), Number(x.after_sec) || 0); }); })
+  .catch(function (e) { console.error("sessions init:", e.message); });
+app.get("/api/sessions", async function (req, res) {
+  var d = sessTok(req); if (!d) return res.status(401).json({ error: "Please sign in again." });
+  try {
+    res.set("Cache-Control", "no-store");
+    var u = ((await pool.execute("SELECT name, email, did FROM users WHERE id = ? LIMIT 1", [d.id]))[0] || [])[0];
+    if (!u) return res.status(401).json({ error: "Please sign in again." });
+    var af = __sessAfter.get(String(d.did)) || 0;
+    var rows = (await pool.execute("SELECT jti, label, kind, UNIX_TIMESTAMP(created_at) AS c, UNIX_TIMESTAMP(COALESCE(last_seen, created_at)) AS l FROM milan_sessions WHERE did = ? AND revoked = 0 AND created_at > NOW() - INTERVAL 7 DAY ORDER BY COALESCE(last_seen, created_at) DESC LIMIT 50", [String(d.did)]))[0] || [];
+    var list = rows.filter(function (r) { return !af || Number(r.c) >= af; }).map(function (r) { return { id: r.jti, label: r.label || "Device", kind: r.kind || "", created: Number(r.c) * 1000, lastSeen: Number(r.l) * 1000, current: r.jti === d.jti }; });
+    res.json({ me: { name: u.name || "", email: u.email || "", did: u.did || "" }, current: d.jti || "", sessions: list });
+  } catch (e) { console.error("sessions list:", e.message); if (!res.headersSent) res.status(500).json({ error: "Could not load your devices." }); }
+});
+app.delete("/api/sessions/:id", async function (req, res) {
+  var d = sessTok(req); if (!d) return res.status(401).json({ error: "Please sign in again." });
+  var id = String(req.params.id || ""); if (!/^[0-9a-f]{18}$/.test(id)) return res.status(400).json({ error: "Invalid device." });
+  try {
+    var r = (await pool.execute("UPDATE milan_sessions SET revoked = 1 WHERE jti = ? AND did = ?", [id, String(d.did)]))[0];
+    if (!r.affectedRows) return res.status(404).json({ error: "This device was not found." });
+    __sessRevoked.add(id); res.json({ ok: true });
+  } catch (e) { console.error("session end:", e.message); res.status(500).json({ error: "Could not sign out that device." }); }
+});
+app.post("/api/sessions/logout-others", async function (req, res) {
+  var d = sessTok(req); if (!d) return res.status(401).json({ error: "Please sign in again." });
+  try {
+    var u = ((await pool.execute("SELECT id, email, did, space_id FROM users WHERE id = ? LIMIT 1", [d.id]))[0] || [])[0];
+    if (!u || !u.did || !u.space_id) return res.status(401).json({ error: "Please sign in again." });
+    var kind = "sign-in";
+    if (d.jti) { var cr = ((await pool.execute("SELECT kind FROM milan_sessions WHERE jti = ? LIMIT 1", [d.jti]))[0] || [])[0]; if (cr && cr.kind) kind = cr.kind; }
+    var after = Math.floor(Date.now() / 1000);
+    await pool.execute("INSERT INTO milan_logout_after (did, after_sec) VALUES (?, ?) ON DUPLICATE KEY UPDATE after_sec = VALUES(after_sec)", [String(u.did), after]);
+    __sessAfter.set(String(u.did), after);
+    await pool.execute("UPDATE milan_sessions SET revoked = 1 WHERE did = ?", [String(u.did)]);
+    var tok = mintToken({ id: u.id, email: u.email, did: u.did, space_id: u.space_id }, req, kind);
+    res.json({ ok: true, token: tok });
+  } catch (e) { console.error("logout others:", e.message); if (!res.headersSent) res.status(500).json({ error: "Could not sign out the other devices." }); }
 });
 var MILAN_SEO = ["hindi-ai-chatbot", "chameleon-private-browser", "best-social-media-apps", "milan-guides", "privacy", "terms", "refund-policy", "cookie-policy", "security-policy", "disclaimer", "contact", "about", "milan-vs-instagram", "milan-vs-sharechat", "milan-vs-moj", "hi-social-media-se-paise-kaise-kamaye", "hi-bina-ads-wala-social-media", "hi-decentralized-social-media-kya-hai", "instagram-alternative", "decentralized-social-media", "private-social-media", "indian-social-media-app", "web5", "earn-money-with-content", "earn-money-without-followers", "set-your-own-price-for-content", "web5-data-ownership", "earn-money-from-reels", "earn-money-from-pdf-notes-files", "earn-money-from-writing", "small-creators-india-earn-online", "creator-economy-without-ads", "control-your-content-before-sharing", "ja-ad-free-sns", "ja-decentralized-sns", "ja-sns-side-income", "pt-rede-social-sem-anuncios", "pt-rede-social-descentralizada", "pt-renda-extra-redes-sociais", "de-soziales-netzwerk-ohne-werbung", "de-dezentrales-soziales-netzwerk", "de-nebeneinkommen-social-media", "es-red-social-sin-anuncios", "es-red-social-descentralizada", "es-ingresos-extra-redes-sociales", "fr-reseau-social-sans-publicite", "fr-reseau-social-decentralise", "fr-revenu-complementaire-reseaux-sociaux", "ar-ad-free-social-network", "ar-decentralized-social-network", "ar-extra-income-social-media", "vi-mang-xa-hoi-khong-quang-cao", "vi-mang-xa-hoi-phi-tap-trung", "vi-thu-nhap-them-mang-xa-hoi", "it-social-network-senza-pubblicita", "it-social-network-decentralizzato", "it-guadagnare-extra-social", "id-media-sosial-tanpa-iklan", "id-media-sosial-terdesentralisasi", "id-penghasilan-tambahan-media-sosial", "ru-socialnaya-set-bez-reklamy", "ru-decentralizovannaya-socialnaya-set", "ru-dopolnitelnyj-dohod-v-socsetyah", "zh-ad-free-social-network", "zh-decentralized-social-network", "zh-social-media-side-income", "ko-ad-free-social-network", "ko-decentralized-social-network", "ko-social-media-side-income"];
 app.get(MILAN_SEO.map(function (x) { return "/" + x; }), function (req, res) {
@@ -1643,7 +1721,7 @@ app.post(["/did/passkey/login/verify", "/api/did/passkey/login/verify"], async f
     });
     if (!v.verified) return res.status(401).json({ error: "ID3 verification failed" });
     await pool.execute("UPDATE passkeys SET counter = ?, last_used_at = NOW() WHERE id = ?", [v.authenticationInfo.newCounter || 0, p.pid]);
-    var token = jwt.sign({ id: p.user_id, email: p.email, did: p.did, space_id: p.space_id }, JWT_SECRET, { expiresIn: "7d" });
+    var token = mintToken({ id: p.user_id, email: p.email, did: p.did, space_id: p.space_id }, typeof req === "undefined" ? null : req, "sign-in");
     res.json({ token: token, id: p.user_id, name: p.name, email: p.email, did: p.did, space_id: p.space_id, dwn: { spaceId: p.space_id, did: p.did } });
   } catch (e) { console.error(e); res.status(401).json({ error: e.message || "ID3 login failed" }); }
 });
@@ -1701,7 +1779,7 @@ app.post(["/did/device/login", "/api/did/device/login"], async function (req, re
     var ok = crypto.verify("sha256", Buffer.from("milan-did-login:" + did + ":" + b.nonce), { key: pub, dsaEncoding: "ieee-p1363" }, Buffer.from(String(b.signature), "base64url"));
     if (!ok) return res.status(401).json({ error: "DID verification failed" });
     await pool.execute("UPDATE device_keys SET last_used_at = NOW() WHERE id = ?", [u.kid]);
-    var token = jwt.sign({ id: u.id, email: u.email, did: u.did, space_id: u.space_id }, JWT_SECRET, { expiresIn: "7d" });
+    var token = mintToken({ id: u.id, email: u.email, did: u.did, space_id: u.space_id }, typeof req === "undefined" ? null : req, "sign-in");
     res.json({ token: token, id: u.id, name: u.name, email: u.email, did: u.did, space_id: u.space_id, dwn: { spaceId: u.space_id, did: u.did } });
   } catch (e) { console.error(e); res.status(401).json({ error: "DID login failed" }); }
 });

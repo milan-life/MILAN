@@ -358,7 +358,7 @@ private val SP_UI = mapOf(
         SpOpt("textSize", "Text size", "", listOf("default" to "Default", "small" to "Small", "large" to "Large"))))
 
 private fun spTitle(page: String): String = when (page) {
-    "plus:status" -> "Account status"; "plus:tv" -> "MILAN for TV"; "plus:acct" -> "Account type and tools"; "plus:dash" -> "Professional dashboard"; "plus:time" -> "Time management"; "plus:story" -> "Story, sharing and location"
+    "plus:status" -> "Account status"; "plus:tv" -> "MILAN for TV"; "plus:acct" -> "Account type and tools"; "plus:dash" -> "Professional dashboard"; "plus:one" -> "MILAN One"; "plus:time" -> "Time management"; "plus:story" -> "Story, sharing and location"
     "plus:interactions" -> "Tags, mentions and comments"; "plus:content" -> "Content preferences"; "plus:media" -> "App and media"
     "plus:hiddenWords", "plus:words" -> "Hidden words"; "plus:close" -> "Close Friends"; "plus:dwn:muted" -> "Muted"; "plus:dwn:restricted" -> "Restricted"; "plus:list:restricted" -> "Restricted"; "plus:list:muted" -> "Muted"; "plus:list:favorites" -> "Favorites"
     else -> "Settings"
@@ -407,7 +407,7 @@ private fun SpHome(onLogout: () -> Unit, onAuthFail: () -> Unit, open: (String) 
     val blocked = info?.optInt("blockedCount", 0)?.takeIf { it > 0 }?.toString() ?: ""
     val groups = listOf(
         "Your account" to listOf(SpItem("account", "Account", Icons.Rounded.AccountCircle), SpItem("password", "Password and security", Icons.Rounded.Key), SpItem("plus:status", "Account status", Icons.Rounded.VerifiedUser)),
-        "How you use MILAN" to listOf(SpItem("notif", "Notifications", Icons.Rounded.Notifications), SpItem("plus:time", "Time management", Icons.Rounded.Timer), SpItem("plus:tv", "MILAN for TV", Icons.Rounded.Tv), SpItem("plus:acct", "Account type and tools", Icons.Rounded.Work), SpItem("plus:dash", "Professional dashboard", Icons.Rounded.Insights)),
+        "How you use MILAN" to listOf(SpItem("notif", "Notifications", Icons.Rounded.Notifications), SpItem("plus:time", "Time management", Icons.Rounded.Timer), SpItem("plus:tv", "MILAN for TV", Icons.Rounded.Tv), SpItem("plus:acct", "Account type and tools", Icons.Rounded.Work), SpItem("plus:dash", "Professional dashboard", Icons.Rounded.Insights), SpItem("plus:one", "MILAN One", Icons.Rounded.Devices)),
         "Who can see your content" to listOf(SpItem("privacy", "Profile privacy and activity status", Icons.Rounded.Lock, vis), SpItem("plus:close", "Close Friends", Icons.Rounded.Stars, closeN), SpItem("plus:story", "Story, sharing and location", Icons.Rounded.AutoStories), SpItem("blocked", "Blocked", Icons.Rounded.Block, blocked)),
         "How others can interact with you" to listOf(SpItem("privacy", "Messages and friend requests", Icons.Rounded.Chat), SpItem("plus:interactions", "Tags, mentions and comments", Icons.Rounded.AlternateEmail), SpItem("plus:dwn:restricted", "Restricted", Icons.Rounded.PersonOff, dcnt("restricted")), SpItem("plus:words", "Hidden words", Icons.Rounded.TextFields)),
         "What you see" to listOf(SpItem("plus:list:favorites", "Favorites", Icons.Rounded.Star, cnt("favorites")), SpItem("plus:dwn:muted", "Muted", Icons.Rounded.NotificationsOff, dcnt("muted")), SpItem("plus:content", "Content preferences and like counts", Icons.Rounded.Tune)),
@@ -453,6 +453,7 @@ private fun SpPage(page: String, onAuthFail: () -> Unit) {
         page == "tv" -> SpTv(onAuthFail)
         page == "acct" -> SpAcct(onAuthFail)
         page == "dash" -> SpDash(onAuthFail)
+        page == "one" -> SpOne(onAuthFail)
         page.startsWith("list:") -> SpList(page.removePrefix("list:"), onAuthFail)
         page == "hiddenWords" || page == "words" -> SpWords(onAuthFail)
         page == "close" -> SpClose(onAuthFail)
@@ -937,5 +938,74 @@ private fun SpDash(onAuthFail: () -> Unit) {
             }
         }
         if (sheet.isNotEmpty()) InsightSheet(sheet) { sheet = "" }
+    }
+}
+
+/* MILAN-ONE-SESSIONS: MILAN One, one account and the devices signed in to it */
+private fun oneWhen(ms: Long): String = if (ms <= 0L) "" else java.text.SimpleDateFormat("d MMM, h:mm a", java.util.Locale.getDefault()).format(java.util.Date(ms))
+
+@Composable
+private fun SpOne(onAuthFail: () -> Unit) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var d by remember { mutableStateOf<JSONObject?>(null) }
+    var err by remember { mutableStateOf("") }
+    var msg by remember { mutableStateOf("") }
+    var msgOk by remember { mutableStateOf(true) }
+    var busy by remember { mutableStateOf(false) }
+    var round by remember { mutableIntStateOf(0) }
+    LaunchedEffect(round) {
+        try { d = Api.sessions(); err = "" } catch (e: AuthException) { onAuthFail() } catch (e: Exception) { err = e.message ?: "Could not load your devices." }
+    }
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 8.dp)) {
+        Text("MILAN One", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+        Text("One MILAN account for everything. The same account and the same data on every screen where you sign in.", color = MT.c(0x99FFFFFF), fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp, bottom = 16.dp))
+        val o = d
+        if (o == null) {
+            Text(if (err.isNotEmpty()) err else "Loading...", color = if (err.isNotEmpty()) Bad else MT.c(0x99FFFFFF), fontSize = 14.sp)
+        } else {
+            val me = o.optJSONObject("me") ?: JSONObject()
+            val did = me.optString("did")
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(MT.c(0x14FFFFFF)).padding(14.dp)) {
+                Text(me.optString("name").ifEmpty { "Your MILAN account" }, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                Text(me.optString("email"), color = MT.c(0x99FFFFFF), fontSize = 13.sp, modifier = Modifier.padding(top = 2.dp))
+                Text(if (did.length > 34) did.take(20) + "..." + did.takeLast(10) else did, color = MT.c(0xFFC4B5FD), fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))
+            }
+            Text("Used across", color = MT.c(0xFFC4B5FD), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 18.dp))
+            Text("MILAN app  \u00b7  Chameleon browser  \u00b7  MILAN Shopping  \u00b7  MILAN AI  \u00b7  MILAN for TV", color = Color.White, fontSize = 14.sp, lineHeight = 21.sp, modifier = Modifier.padding(top = 6.dp))
+            Text("Where you're signed in", color = MT.c(0xFFC4B5FD), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 22.dp))
+            val arr = o.optJSONArray("sessions") ?: JSONArray()
+            if (arr.length() == 0) Text("Devices appear here after they sign in again. Older sign-ins are not listed, but the button below still signs them out.", color = MT.c(0x99FFFFFF), fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp))
+            for (i in 0 until arr.length()) {
+                val sx = arr.optJSONObject(i) ?: continue
+                val cur = sx.optBoolean("current")
+                val id = sx.optString("id")
+                Row(Modifier.fillMaxWidth().padding(top = 10.dp).clip(RoundedCornerShape(14.dp)).background(MT.c(0x14FFFFFF)).padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(sx.optString("label").ifEmpty { "Device" }, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                        Text(if (cur) "This device" else "Last active " + oneWhen(sx.optLong("lastSeen")), color = if (cur) Ok else MT.c(0x80FFFFFF), fontSize = 12.sp, modifier = Modifier.padding(top = 2.dp))
+                    }
+                    if (!cur) Text("Sign out", color = Bad, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.clickable(enabled = !busy) {
+                        busy = true; msg = ""
+                        scope.launch {
+                            try { Api.sessionEnd(id); msg = "That device is signed out."; msgOk = true; round++ }
+                            catch (e: AuthException) { onAuthFail() } catch (e: Exception) { msg = e.message ?: "Could not sign out that device."; msgOk = false }
+                            busy = false
+                        }
+                    }.padding(8.dp))
+                }
+            }
+            Spacer(Modifier.height(18.dp))
+            Button(enabled = !busy, modifier = Modifier.fillMaxWidth(), onClick = {
+                busy = true; msg = ""
+                scope.launch {
+                    try { val t = Api.logoutOthers(); if (t.isNotEmpty()) Api.save(ctx, t); msg = "All other devices are signed out. This device stays signed in."; msgOk = true; round++ }
+                    catch (e: AuthException) { onAuthFail() } catch (e: Exception) { msg = e.message ?: "Could not sign out the other devices."; msgOk = false }
+                    busy = false
+                }
+            }) { Text(if (busy) "Please wait..." else "Log out of all other devices") }
+            if (msg.isNotEmpty()) Text(msg, color = if (msgOk) Ok else Bad, fontSize = 14.sp, modifier = Modifier.padding(top = 10.dp))
+            Spacer(Modifier.height(24.dp))
+        }
     }
 }

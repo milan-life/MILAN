@@ -49,6 +49,7 @@ object Api {
     var token: String = ""
 
     fun load(ctx: Context) { token = ctx.getSharedPreferences("milan", Context.MODE_PRIVATE).getString("token", "") ?: "" }
+    private val DEV_NAME: String by lazy { (android.os.Build.MANUFACTURER.replaceFirstChar { it.uppercase() } + " " + android.os.Build.MODEL).filter { it.code in 32..126 }.take(60).trim() }
     fun save(ctx: Context, t: String) { token = t; ctx.getSharedPreferences("milan", Context.MODE_PRIVATE).edit().putString("token", t).apply() }
     private fun enc(s: String): String = URLEncoder.encode(s, "UTF-8")
 
@@ -56,6 +57,7 @@ object Api {
         withContext(Dispatchers.IO) {
             val b = Request.Builder().url(BASE + path)
             if (auth && token.isNotEmpty()) b.header("Authorization", "Bearer $token")
+            b.header("X-Milan-Device", DEV_NAME)
             if (method == "GET") b.get() else b.method(method, (body ?: JSONObject()).toString().toRequestBody(jsonType))
             http.newCall(b.build()).execute().use { r ->
                 val s = r.body?.string() ?: ""
@@ -389,6 +391,9 @@ object Api {
     suspend fun tvPoll(poll: String): JSONObject = JSONObject(call("/api/tv/poll?poll=" + enc(poll), auth = false))
     suspend fun tvApprove(code: String): String = JSONObject(call("/api/tv/approve", "POST", JSONObject().put("code", code))).optString("message")
     suspend fun proDash(): JSONObject = JSONObject(call("/api/pro/dashboard"))
+    suspend fun sessions(): JSONObject = JSONObject(call("/api/sessions"))
+    suspend fun sessionEnd(id: String) { call("/api/sessions/" + enc(id), "DELETE") }
+    suspend fun logoutOthers(): String = JSONObject(call("/api/sessions/logout-others", "POST", JSONObject())).optString("token")
 
     suspend fun createPost(text: String, mode: String, mime: String?, size: Long, name: String, story: Boolean, parent: String = ""): Pair<String, String?> {
         val b = JSONObject().put("text", text).put("accessMode", mode)
