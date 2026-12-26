@@ -144,7 +144,7 @@ fun ProfileReelPager(list: List<Post>, start: Int, canDelete: Boolean, onClose: 
                                 MIcon(if (liked) Icons.Rounded.Favorite else Icons.Outlined.FavoriteBorder, contentDescription = "Like", tint = if (liked) Color(0xFFEF4444) else Color.White, modifier = Modifier.size(30.dp))
                             }
                         }
-                        Text("$likes", color = Color.White, fontSize = 13.sp)
+                        if (!SpView.hideCounts) Text("$likes", color = Color.White, fontSize = 13.sp)
                         Spacer(Modifier.height(10.dp))
                         IconButton(onClick = { commentFor = p.id }) { MIcon(MilanIcons.Comment, contentDescription = "Comments", tint = Color.White, modifier = Modifier.size(28.dp)) }
                         Text("${p.comments}", color = Color.White, fontSize = 13.sp)

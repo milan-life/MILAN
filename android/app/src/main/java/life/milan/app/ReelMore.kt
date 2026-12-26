@@ -109,7 +109,7 @@ private fun reelPrompt(p: Post, question: String): String {
 private fun reelFacts(p: Post): String {
     val parts = mutableListOf("By " + p.name.ifEmpty { "MILAN" })
     if (p.songTitle.isNotBlank()) parts.add("Song: " + p.songTitle)
-    parts.add("${p.likes} likes"); parts.add("${p.comments} comments")
+    if (!SpView.hideCounts) parts.add("${p.likes} likes"); parts.add("${p.comments} comments")
     return parts.joinToString("  \u00b7  ")
 }
 

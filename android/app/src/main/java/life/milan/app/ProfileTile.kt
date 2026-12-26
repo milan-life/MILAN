@@ -68,7 +68,7 @@ fun ProfileTile(p: Post, onClick: () -> Unit) {
             Modifier.align(Alignment.TopEnd).padding(6.dp).size(22.dp).clip(CircleShape).background(MT.c(0x66000000)),
             contentAlignment = Alignment.Center
         ) { MIcon(Icons.Rounded.PlayArrow, contentDescription = "Video", tint = MT.fg, modifier = Modifier.size(16.dp)) }
-        if (p.likes > 0) Row(Modifier.align(Alignment.BottomStart).padding(7.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (p.likes > 0 && !SpView.hideCounts) Row(Modifier.align(Alignment.BottomStart).padding(7.dp), verticalAlignment = Alignment.CenterVertically) {
             MIcon(Icons.Rounded.Favorite, contentDescription = null, tint = MT.fg, modifier = Modifier.size(12.dp))
             Text(compact(p.likes), color = MT.fg, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 3.dp))
         }

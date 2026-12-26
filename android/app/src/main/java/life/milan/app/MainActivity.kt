@@ -147,6 +147,7 @@ fun MainScreen(onAuthFail: () -> Unit, onLogout: () -> Unit) {
     LaunchedEffect(Unit) { refreshVerified() }
     val didCtx = androidx.compose.ui.platform.LocalContext.current
     LaunchedEffect(Unit) { try { DidDevice.ensureEnrolled(didCtx) } catch (e: Exception) { } }
+    LaunchedEffect(Unit) { try { SpView.load() } catch (e: Exception) { } }
     LaunchedEffect(StorageNav.open.value) { if (StorageNav.open.value) drawer.close() }
     LaunchedEffect(AiNav.open.value) { if (AiNav.open.value) drawer.close() }
     LaunchedEffect(ReelNav.target.value) { if (ReelNav.target.value.isNotEmpty()) { tab = 1; clearOverlays() } }
@@ -381,7 +382,7 @@ fun ReelsScreen(active: Boolean, showHeader: Boolean, onAuthFail: () -> Unit) {
                                 tint = if (liked) MT.c(0xFFEF4444) else Color.White, modifier = Modifier.size(30.dp)
                             ) }
                         }
-                        Text("$likes", color = MT.fg, fontSize = 13.sp)
+                        if (!SpView.hideCounts) Text("$likes", color = MT.fg, fontSize = 13.sp)
                         Spacer(Modifier.height(10.dp))
                         if (!p.id.startsWith("cv_")) IconButton(onClick = { commentFor = p.id }) { MIcon(MilanIcons.Comment, contentDescription = "Comments", tint = MT.fg, modifier = Modifier.size(28.dp)) }
                         if (!p.id.startsWith("cv_")) Text("${p.comments}", color = MT.fg, fontSize = 13.sp)

@@ -467,7 +467,7 @@ private fun SpSection(sec: String, onAuthFail: () -> Unit) {
         val before = d
         data = JSONObject(d.toString()).put(k, v)
         scope.launch {
-            try { data = Api.savePlus(sec, JSONObject().put(k, v)).optJSONObject(sec) ?: data }
+            try { data = Api.savePlus(sec, JSONObject().put(k, v)).optJSONObject(sec) ?: data; if (sec == "content" && k == "hideLikeCounts" && v is Boolean) SpView.hideCounts = v }
             catch (e: AuthException) { onAuthFail() }
             catch (e: Exception) { data = before; android.widget.Toast.makeText(ctx, e.message ?: "Could not save.", android.widget.Toast.LENGTH_SHORT).show() }
         }
@@ -718,4 +718,10 @@ private fun SpWords(onAuthFail: () -> Unit) {
             }
         }
     }
+}
+
+/* MILAN-SETTINGS-VIEW: "what you see" settings that the whole app reads */
+object SpView {
+    var hideCounts by mutableStateOf(false)
+    suspend fun load() { hideCounts = Api.settingsPlus().optJSONObject("plus")?.optJSONObject("content")?.optBoolean("hideLikeCounts") == true }
 }
