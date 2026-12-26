@@ -76,6 +76,7 @@ import androidx.media3.ui.PlayerView
 import coil.compose.AsyncImage
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import androidx.compose.ui.platform.LocalConfiguration
 
 val Bg = MT.c(0xFF090B14)
 val Purple = MT.c(0xFF7C3AED)
@@ -208,14 +209,18 @@ fun MainScreen(onAuthFail: () -> Unit, onLogout: () -> Unit) {
             }
         }
     }) {
-        Column(Modifier.fillMaxSize().background(Bg)) {
+        /* MILAN-TABLET: tablets get a side rail and a centred content column */
+        val wideUi = LocalConfiguration.current.smallestScreenWidthDp >= 600
+        Row(Modifier.fillMaxSize().background(Bg)) {
+            if (wideUi && !ChameleonNav.open.value) MilanRail(tab) { tab = it; clearOverlays() }
+            Column(Modifier.weight(1f).fillMaxHeight().background(Bg)) {
             if (tab != 1 && !ChameleonNav.open.value) MilanTopBar(unread, onHeart = { clearOverlays(); notifOpen = true; unread = 0 }, onMenu = { scope.launch { drawer.open() } })
             if (tab == 0 && !notifOpen && !settingsOpen && !ChameleonNav.open.value) StoriesRow(me, onAuthFail)
             Box(Modifier.weight(1f).fillMaxWidth().pullToRefresh(isRefreshing = globalBusy, state = globalPull, enabled = globalPullOn, onRefresh = { globalHaptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress); globalBusy = true })) {
                 val reelMode = remember { intArrayOf(0) }.also { if (tab <= 1) it[0] = tab }[0]
                 val reelActive = !GamesNav.open.value && tab <= 1 && !notifOpen && !settingsOpen && !drawer.isOpen && openUser == null && !StorageNav.open.value && !AiNav.open.value && !NotifPrefs.open.value && !TravelNav.open.value && !MusicNav.open.value && !ChameleonNav.open.value && !VerifyNav.open.value && !StoryNav.open.value
                 key(reelMode) { if (reelMode == 0) HomeFeed(active = reelActive, onAuthFail = onAuthFail) else ReelsScreen(active = reelActive, showHeader = false, onAuthFail = onAuthFail) }
-                AnimatedContent(targetState = tab, modifier = Modifier.fillMaxSize(), transitionSpec = { milanScreenSpec(initialState, targetState) }, label = "tabs") { t ->
+                AnimatedContent(targetState = tab, modifier = if (wideUi && tab != 1) Modifier.fillMaxSize().wrapContentWidth(Alignment.CenterHorizontally).widthIn(max = 760.dp) else Modifier.fillMaxSize(), transitionSpec = { milanScreenSpec(initialState, targetState) }, label = "tabs") { t ->
                     androidx.compose.runtime.key(RefreshNav.tick.intValue) { when (t) {
                         2 -> MessagesScreen(onAuthFail)
                         3 -> PeopleScreen2(onAuthFail) { d, n -> openUser = d to n }
@@ -244,7 +249,8 @@ fun MainScreen(onAuthFail: () -> Unit, onLogout: () -> Unit) {
                 MilanOverlay(ChameleonNav.open.value) { ChameleonScreen { ChameleonNav.open.value = false } }
                 PullToRefreshDefaults.Indicator(state = globalPull, isRefreshing = globalBusy, modifier = Modifier.align(Alignment.TopCenter), containerColor = MT.c(0xFF1A1530), color = MT.c(0xFF22D3EE))
             }
-            if (!ChameleonNav.open.value) MilanBottomBar(tab, me) { tab = it; clearOverlays() }
+            if (!ChameleonNav.open.value && !wideUi) MilanBottomBar(tab, me) { tab = it; clearOverlays() }
+        }
         }
     }
 }
@@ -451,4 +457,18 @@ object RefreshNav { val tick = androidx.compose.runtime.mutableIntStateOf(0) }
 object AppFg {
     @Volatile var on = true
     suspend fun awaitOn() { while (!on) kotlinx.coroutines.delay(400) }
+}
+
+/* MILAN-TABLET: side navigation rail used on tablets instead of the bottom bar */
+@Composable
+fun MilanRail(tab: Int, onTab: (Int) -> Unit) {
+    val items = listOf(Triple(0, "Home", Icons.Rounded.Home), Triple(1, "Reels", Icons.Rounded.VideoLibrary), Triple(2, "Messages", Icons.Rounded.Forum), Triple(3, "People", Icons.Rounded.People), Triple(4, "Profile", Icons.Rounded.Person))
+    NavigationRail(modifier = Modifier.fillMaxHeight(), containerColor = Color(0xFF0B0D17), contentColor = Color.White) {
+        Spacer(Modifier.height(14.dp))
+        Text("M", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Black, modifier = Modifier.padding(bottom = 20.dp))
+        items.forEach { (i, label, icon) ->
+            NavigationRailItem(selected = tab == i, onClick = { onTab(i) }, icon = { Icon(icon, contentDescription = label) }, label = { Text(label, fontSize = 11.sp) },
+                colors = NavigationRailItemDefaults.colors(selectedIconColor = Color.White, selectedTextColor = Color.White, indicatorColor = Color(0xFF7C3AED), unselectedIconColor = Color(0x99FFFFFF), unselectedTextColor = Color(0x99FFFFFF)))
+        }
+    }
 }
