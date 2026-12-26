@@ -242,7 +242,7 @@ private fun FeedPost(p: Post, playing: Boolean, player: ExoPlayer, vsize: VideoS
             IconButton(onClick = doLike) {
                 MIcon(if (liked) Icons.Rounded.Favorite else Icons.Outlined.FavoriteBorder, contentDescription = "Like", tint = if (liked) MT.c(0xFFEF4444) else Color.White, modifier = Modifier.size(27.dp).graphicsLayer { scaleX = bump.value; scaleY = bump.value })
             }
-            if (likes > 0) AnimatedContent(targetState = likes, transitionSpec = {
+            if (likes > 0 && !SpView.hideCounts) AnimatedContent(targetState = likes, transitionSpec = {
                 if (targetState > initialState) (slideInVertically { it } + fadeIn()) togetherWith (slideOutVertically { -it } + fadeOut())
                 else (slideInVertically { -it } + fadeIn()) togetherWith (slideOutVertically { it } + fadeOut())
             }, label = "likes") { n -> Text(feedCount(n), color = MT.fg, fontSize = 14.sp, fontWeight = FontWeight.SemiBold) }
@@ -257,7 +257,7 @@ private fun FeedPost(p: Post, playing: Boolean, player: ExoPlayer, vsize: VideoS
                         } catch (e: Exception) { Toast.makeText(ctx, niceErr(e, "Could not repost."), Toast.LENGTH_SHORT).show() }
                     }
                 }) { MIcon(Icons.Rounded.Repeat, contentDescription = "Repost", tint = if (rp) MT.c(0xFF22C55E) else Color.White, modifier = Modifier.size(26.dp).graphicsLayer { rotationZ = spin.value }) }
-                if (rn > 0) Text(feedCount(rn), color = MT.fg, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                if (rn > 0 && !SpView.hideCounts) Text(feedCount(rn), color = MT.fg, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
             }
             IconButton(onClick = {
                 val i = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, "See this on MILAN: https://milanlife.in/r/${p.id}")

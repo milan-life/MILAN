@@ -479,7 +479,7 @@ module.exports = function (app, pool, dwnSpaceDir, path, fs, checkQuota) {
   }
   app.post("/api/posts/:id/repost", async function (req, res) {
     try {
-      var x = await loadFor(req, res); if (!x) return;
+      var x = await loadFor(req, res); if (!x) return; var gateR = await interactGate(x.eng.did, x.d.did, x.d.email, "reshare"); if (gateR) return res.status(403).json({ error: gateR });
       if (x.eng.did === x.d.did) return res.status(400).json({ error: "You cannot repost your own post." });
       if (x.p.data.accessMode !== "public" || x.p.data.story || x.p.data.parent) return res.status(400).json({ error: "Only public posts can be reposted." });
       var me = engineByDid(x.d.did);
@@ -1804,15 +1804,32 @@ module.exports = function (app, pool, dwnSpaceDir, path, fs, checkQuota) {
       var x = await loadFor(req, res); if (!x) return;
       var C = Array.isArray(x.p.data.comments) ? x.p.data.comments : [];
       try { var pv0 = await readPriv(x.eng, x.eng.space); C = C.filter(function (c) { return privSees(c, pv0, x.d.did, x.eng.did); }); } catch (e) { }
+      /* MILAN-OFFENSIVE: with "Hide offensive comments" on, abusive comments are hidden from everyone except their author */
+      try { var so = app.locals.milanSettingsByDid ? await app.locals.milanSettingsByDid(x.eng.did) : null; if (so && so.plus.hiddenWords.filterOffensive) C = C.filter(function (c) { return c.did === x.d.did || !OFFENSIVE_RE.test(String(c.text || "")); }); } catch (e) { }
       var names = await nameMap(C.map(function (c) { return c.did; }).filter(function (v, i, a) { return a.indexOf(v) === i; }));
       res.set("Cache-Control", "no-store");
       res.json({ items: C.map(function (c) { return commentOut(c, names, x.d.did, x.eng.did); }) });
     } catch (e) { console.error("posts comments:", e.message); if (!res.headersSent) res.status(500).json({ error: "Could not load comments." }); }
   });
   var __cHits = new Map();
+  /* MILAN-INTERACT: the post owner's settings decide who may comment or reshare; people the owner blocked may do neither */
+  var OFFENSIVE_RE = /(^|[^\p{L}])(fuck\w*|motherfucker\w*|bitch\w*|bastard\w*|asshole\w*|slut\w*|whore\w*|chutiya|chutiye|madarchod|behenchod|bhenchod|bhosdike|bhosdi|gandu|randi|harami)(?![\p{L}])/iu;
+  async function interactGate(ownerDid, actorDid, actorEmail, what) {
+    if (!ownerDid || ownerDid === actorDid || !app.locals.milanSettingsByDid) return null;
+    var s = await app.locals.milanSettingsByDid(ownerDid), em = String(actorEmail || "").toLowerCase();
+    if (s.blocked.some(function (b) { return b && ((b.did && b.did === actorDid) || (b.email && em && b.email === em)); })) return "You cannot interact with this post.";
+    if (what === "comment") {
+      var mode = s.plus.interactions.comments;
+      if (mode === "off") return "Comments are turned off for this account.";
+      if (mode === "following" && (await friendDids(ownerDid)).indexOf(actorDid) < 0) return "Only people this account follows can comment.";
+    }
+    if (what === "reshare" && !s.plus.story.allowResharing) return "This account does not allow resharing.";
+    return null;
+  }
   app.post("/api/posts/:id/comments", async function (req, res) {
     try {
       var x = await loadFor(req, res); if (!x) return;
+      var gate = await interactGate(x.eng.did, x.d.did, x.d.email, "comment"); if (gate) return res.status(403).json({ error: gate });
       var text = String((req.body || {}).text || "").replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, "").slice(0, 1000).trim();
       if (!text) return res.status(400).json({ error: "Write a comment first." });
       var now = Date.now(), h = (__cHits.get(x.d.did) || []).filter(function (t) { return t > now - 600000; });

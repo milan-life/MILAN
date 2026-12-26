@@ -166,6 +166,12 @@ module.exports = function (app, pool, jwt, JWT_SECRET, bcrypt) {
     r.forEach(function (row) { try { var x = JSON.parse(row.data) || {}; out[row.did] = (x.privacy && x.privacy.profileVisibility) || "public"; } catch (e) {} });
     return out;
   };
+  /* MILAN-INTERACT: a post owner's settings by DID, for comment / reshare checks */
+  app.locals.milanSettingsByDid = async function (did) {
+    var [r] = await pool.execute("SELECT s.data FROM users u JOIN user_settings s ON s.user_id = u.id WHERE u.did = ? LIMIT 1", [String(did || "")]);
+    var x = {}; if (r.length) { try { x = JSON.parse(r[0].data) || {}; } catch (e) { x = {}; } }
+    return { privacy: Object.assign({}, DEF.privacy, x.privacy || {}), blocked: Array.isArray(x.blocked) ? x.blocked : [], plus: plusMerge(x.plus) };
+  };
   /* Feed, posts and chat read a user's settings through this to enforce them. */
   app.locals.milanSettingsOf = async function (userId) {
     var [r] = await pool.execute("SELECT data FROM user_settings WHERE user_id = ?", [userId]);
