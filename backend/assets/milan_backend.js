@@ -6,6 +6,16 @@ var jwt = require("jsonwebtoken");
 var mysql = require("mysql2/promise");
 var crypto = require("crypto");
 var app = express();
+/* MILAN-SUPERVISION: while a teen is supervised, the teen cannot change the daily limit or make the account public */
+var __svTeens = new Map();
+app.put(/^\/api\/settings(\/.*)?$/, express.json({ limit: "256kb" }), function (req, res, next) {
+  if (!__svTeens.size) return next();
+  var d = sessTok(req); if (!d || !__svTeens.has(String(d.did))) return next();
+  var b = req.body || {};
+  if (/\/plus\/time\/?$/.test(req.path) && Object.prototype.hasOwnProperty.call(b, "dailyLimitMin")) return res.status(403).json({ error: "Your parent manages your daily limit while supervision is on." });
+  if (b.profileVisibility === "public" || (b.privacy && b.privacy.profileVisibility === "public")) return res.status(403).json({ error: "Your account stays private while supervision is on." });
+  next();
+});
 /* MILAN-ONE-SESSIONS: every sign-in is its own session; a signed-out session, or a sign-in from before "log out of all other devices", is refused here before any route runs */
 var __sessRevoked = new Set(), __sessAfter = new Map(), __sessTouch = new Map();
 app.use(function (req, res, next) {
@@ -1142,6 +1152,7 @@ async function accPurgeOne(r) {
     ["DELETE FROM push_subscriptions WHERE did = ?", [D]],
     ["DELETE FROM user_plans WHERE user_id = ?", [U]],
     ["DELETE FROM user_settings WHERE user_id = ?", [U]],
+    ["DELETE FROM supervision WHERE teen_did = ? OR parent_did = ?", [D, D]],
     ["DELETE FROM welcome_mails WHERE user_id = ?", [U]]
   ];
   if (okSpace) Q.push(["DELETE FROM post_views WHERE post_id LIKE ?", [S.replace(/^space-/, "") + "\\_%"]]);
@@ -1163,6 +1174,103 @@ async function accPurgeRun() {
   } catch (e) { console.error("account purge run:", e.message); }
 }
 setTimeout(accPurgeRun, 90000); setInterval(accPurgeRun, 3600000);
+/* MILAN-SUPERVISION: a parent supervises a teen (under 18 by birthday); the teen account stays private and the parent sets the daily limit */
+var __svCodes = new Map(), __svHits = new Map();
+pool.query("CREATE TABLE IF NOT EXISTS supervision (teen_did VARCHAR(255) PRIMARY KEY, teen_user_id INT NOT NULL, parent_did VARCHAR(255) NOT NULL, parent_user_id INT NOT NULL, created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, INDEX (parent_did))")
+  .then(function () { return pool.query("SELECT teen_did, parent_did FROM supervision"); })
+  .then(function (r) { (r[0] || []).forEach(function (x) { __svTeens.set(String(x.teen_did), String(x.parent_did)); }); })
+  .catch(function (e) { console.error("supervision init:", e.message); });
+function svAge(bd) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(bd || ""))) return -1;
+  var b = new Date(bd + "T00:00:00Z"), n = new Date(), a = n.getUTCFullYear() - b.getUTCFullYear(), m = n.getUTCMonth() - b.getUTCMonth();
+  if (m < 0 || (m === 0 && n.getUTCDate() < b.getUTCDate())) a--;
+  return a;
+}
+async function svUser(d) {
+  var u = ((await pool.execute("SELECT u.id, u.did, u.name, DATE_FORMAT(p.birthday, '%Y-%m-%d') AS bd FROM users u LEFT JOIN profile_ext p ON p.did = u.did WHERE u.id = ? LIMIT 1", [d.id]))[0] || [])[0];
+  if (u) u.age = svAge(u.bd);
+  return u || null;
+}
+function svParse(data) { try { var x = typeof data === "string" ? JSON.parse(data) : data; return x && typeof x === "object" ? x : {}; } catch (e) { return {}; } }
+async function svSetting(userId, fn) {
+  var r = (await pool.execute("SELECT data FROM user_settings WHERE user_id = ?", [userId]))[0] || [];
+  var x = r.length ? svParse(r[0].data) : {};
+  fn(x);
+  await pool.execute("INSERT INTO user_settings (user_id, data) VALUES (?, ?) ON DUPLICATE KEY UPDATE data = VALUES(data)", [userId, JSON.stringify(x)]);
+}
+async function svMakePrivate(userId) { await svSetting(userId, function (x) { x.privacy = Object.assign({}, x.privacy || {}, { profileVisibility: "private" }); }); }
+app.get("/api/supervision", async function (req, res) {
+  var d = sessTok(req); if (!d) return res.status(401).json({ error: "Please sign in again." });
+  try {
+    res.set("Cache-Control", "no-store");
+    var u = await svUser(d); if (!u) return res.status(401).json({ error: "Please sign in again." });
+    var t = ((await pool.execute("SELECT s.parent_did, u.name FROM supervision s JOIN users u ON u.id = s.parent_user_id WHERE s.teen_did = ? LIMIT 1", [String(u.did)]))[0] || [])[0];
+    var kids = (await pool.execute("SELECT s.teen_did, s.teen_user_id, u.name, st.data FROM supervision s JOIN users u ON u.id = s.teen_user_id LEFT JOIN user_settings st ON st.user_id = s.teen_user_id WHERE s.parent_did = ?", [String(u.did)]))[0] || [];
+    var out = [];
+    for (var i = 0; i < kids.length; i++) {
+      var k = kids[i], x = svParse(k.data);
+      var fo = ((await pool.execute("SELECT (SELECT COUNT(*) FROM follows WHERE followee = ?) AS a, (SELECT COUNT(*) FROM follows WHERE follower = ?) AS b", [k.teen_did, k.teen_did]))[0] || [])[0] || {};
+      out.push({ did: k.teen_did, name: k.name || "", followers: Number(fo.a) || 0, following: Number(fo.b) || 0, visibility: (x.privacy && x.privacy.profileVisibility) || "public", dailyLimitMin: Number(x.plus && x.plus.time && x.plus.time.dailyLimitMin) || 0 });
+    }
+    res.json({ me: { did: u.did, age: u.age, isTeen: u.age >= 0 && u.age < 18 }, asTeen: t ? { did: t.parent_did, name: t.name || "" } : null, asParent: out });
+  } catch (e) { console.error("supervision get:", e.message); if (!res.headersSent) res.status(500).json({ error: "Could not load supervision." }); }
+});
+app.post("/api/supervision/code", async function (req, res) {
+  var d = sessTok(req); if (!d) return res.status(401).json({ error: "Please sign in again." });
+  try {
+    var u = await svUser(d); if (!u) return res.status(401).json({ error: "Please sign in again." });
+    if (!(u.age >= 0 && u.age < 18)) return res.status(400).json({ error: "Supervision is for accounts under 18. Add your birthday in Edit profile first." });
+    if (__svTeens.has(String(u.did))) return res.status(409).json({ error: "Your account is already supervised." });
+    var now = Date.now();
+    __svCodes.forEach(function (v, k) { if (v.exp < now || v.teenDid === String(u.did)) __svCodes.delete(k); });
+    if (__svCodes.size > 5000) return res.status(429).json({ error: "Too many codes right now. Try again in a minute." });
+    var code; do { var rb = crypto.randomBytes(6), c6 = ""; for (var i = 0; i < 6; i++) c6 += TV_ALPHA[rb[i] % TV_ALPHA.length]; code = c6.slice(0, 3) + "-" + c6.slice(3); } while (__svCodes.has(code));
+    __svCodes.set(code, { teenDid: String(u.did), teenId: u.id, exp: now + 600000 });
+    await svMakePrivate(u.id);
+    res.set("Cache-Control", "no-store"); res.json({ code: code, expiresIn: 600 });
+  } catch (e) { console.error("supervision code:", e.message); if (!res.headersSent) res.status(500).json({ error: "Could not create a code." }); }
+});
+app.post("/api/supervision/accept", async function (req, res) {
+  var d = sessTok(req); if (!d) return res.status(401).json({ error: "Please sign in again." });
+  try {
+    var now = Date.now(), hits = (__svHits.get(String(d.did)) || []).filter(function (t) { return t > now - 600000; });
+    if (hits.length >= 10) return res.status(429).json({ error: "Too many tries. Wait a few minutes and try again." });
+    hits.push(now); __svHits.set(String(d.did), hits); if (__svHits.size > 20000) __svHits.clear();
+    var raw = String((req.body || {}).code || "").toUpperCase().replace(/[^A-Z0-9]/g, ""), code = raw.slice(0, 3) + "-" + raw.slice(3, 6);
+    var c = __svCodes.get(code);
+    if (raw.length !== 6 || !c || c.exp < now) return res.status(404).json({ error: "This code is not valid or has expired. Ask your teen to create a new one." });
+    var u = await svUser(d); if (!u) return res.status(401).json({ error: "Please sign in again." });
+    if (String(u.did) === c.teenDid) return res.status(400).json({ error: "You cannot supervise your own account." });
+    if (u.age >= 0 && u.age < 18) return res.status(403).json({ error: "A parent account must belong to someone 18 or older." });
+    if (__svTeens.has(c.teenDid)) return res.status(409).json({ error: "This account is already supervised." });
+    await pool.execute("INSERT INTO supervision (teen_did, teen_user_id, parent_did, parent_user_id) VALUES (?, ?, ?, ?)", [c.teenDid, c.teenId, String(u.did), u.id]);
+    __svTeens.set(c.teenDid, String(u.did)); __svCodes.delete(code);
+    await svMakePrivate(c.teenId);
+    res.json({ ok: true, message: "You now supervise this account. It is set to private." });
+  } catch (e) { console.error("supervision accept:", e.message); if (!res.headersSent) res.status(500).json({ error: "Could not start supervision." }); }
+});
+app.put("/api/supervision/:did/limit", async function (req, res) {
+  var d = sessTok(req); if (!d) return res.status(401).json({ error: "Please sign in again." });
+  try {
+    var td = String(req.params.did || "");
+    if (__svTeens.get(td) !== String(d.did)) return res.status(403).json({ error: "You do not supervise this account." });
+    var m = Math.round(Number((req.body || {}).min));
+    if (!(m >= 0 && m <= 600)) return res.status(400).json({ error: "Choose a limit between 0 and 600 minutes." });
+    var r = ((await pool.execute("SELECT teen_user_id FROM supervision WHERE teen_did = ? AND parent_did = ? LIMIT 1", [td, String(d.did)]))[0] || [])[0];
+    if (!r) return res.status(403).json({ error: "You do not supervise this account." });
+    await svSetting(r.teen_user_id, function (x) { x.plus = (x.plus && typeof x.plus === "object") ? x.plus : {}; x.plus.time = Object.assign({}, x.plus.time || {}, { dailyLimitMin: m }); });
+    res.json({ ok: true });
+  } catch (e) { console.error("supervision limit:", e.message); if (!res.headersSent) res.status(500).json({ error: "Could not change the limit." }); }
+});
+app.delete("/api/supervision/:did", async function (req, res) {
+  var d = sessTok(req); if (!d) return res.status(401).json({ error: "Please sign in again." });
+  try {
+    var td = String(req.params.did || ""), p = __svTeens.get(td);
+    if (!p || (p !== String(d.did) && td !== String(d.did))) return res.status(404).json({ error: "Supervision not found." });
+    await pool.execute("DELETE FROM supervision WHERE teen_did = ?", [td]); __svTeens.delete(td);
+    res.json({ ok: true });
+  } catch (e) { console.error("supervision end:", e.message); if (!res.headersSent) res.status(500).json({ error: "Could not end supervision." }); }
+});
 var MILAN_SEO = ["hindi-ai-chatbot", "chameleon-private-browser", "best-social-media-apps", "milan-guides", "privacy", "terms", "refund-policy", "cookie-policy", "security-policy", "disclaimer", "contact", "about", "milan-vs-instagram", "milan-vs-sharechat", "milan-vs-moj", "hi-social-media-se-paise-kaise-kamaye", "hi-bina-ads-wala-social-media", "hi-decentralized-social-media-kya-hai", "instagram-alternative", "decentralized-social-media", "private-social-media", "indian-social-media-app", "web5", "earn-money-with-content", "earn-money-without-followers", "set-your-own-price-for-content", "web5-data-ownership", "earn-money-from-reels", "earn-money-from-pdf-notes-files", "earn-money-from-writing", "small-creators-india-earn-online", "creator-economy-without-ads", "control-your-content-before-sharing", "ja-ad-free-sns", "ja-decentralized-sns", "ja-sns-side-income", "pt-rede-social-sem-anuncios", "pt-rede-social-descentralizada", "pt-renda-extra-redes-sociais", "de-soziales-netzwerk-ohne-werbung", "de-dezentrales-soziales-netzwerk", "de-nebeneinkommen-social-media", "es-red-social-sin-anuncios", "es-red-social-descentralizada", "es-ingresos-extra-redes-sociales", "fr-reseau-social-sans-publicite", "fr-reseau-social-decentralise", "fr-revenu-complementaire-reseaux-sociaux", "ar-ad-free-social-network", "ar-decentralized-social-network", "ar-extra-income-social-media", "vi-mang-xa-hoi-khong-quang-cao", "vi-mang-xa-hoi-phi-tap-trung", "vi-thu-nhap-them-mang-xa-hoi", "it-social-network-senza-pubblicita", "it-social-network-decentralizzato", "it-guadagnare-extra-social", "id-media-sosial-tanpa-iklan", "id-media-sosial-terdesentralisasi", "id-penghasilan-tambahan-media-sosial", "ru-socialnaya-set-bez-reklamy", "ru-decentralizovannaya-socialnaya-set", "ru-dopolnitelnyj-dohod-v-socsetyah", "zh-ad-free-social-network", "zh-decentralized-social-network", "zh-social-media-side-income", "ko-ad-free-social-network", "ko-decentralized-social-network", "ko-social-media-side-income"];
 app.get(MILAN_SEO.map(function (x) { return "/" + x; }), function (req, res) {
   res.set("Cache-Control", "public, max-age=600");

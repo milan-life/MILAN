@@ -31,6 +31,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.shape.CircleShape
 import org.json.JSONArray
 import kotlinx.coroutines.delay
+import androidx.compose.foundation.horizontalScroll
 
 private val Ok = MT.c(0xFF34D399)
 private val Bad = MT.c(0xFFF87171)
@@ -359,7 +360,7 @@ private val SP_UI = mapOf(
         SpOpt("textSize", "Text size", "", listOf("default" to "Default", "small" to "Small", "large" to "Large"))))
 
 private fun spTitle(page: String): String = when (page) {
-    "plus:status" -> "Account status"; "plus:tv" -> "MILAN for TV"; "plus:acct" -> "Account type and tools"; "plus:dash" -> "Professional dashboard"; "plus:one" -> "MILAN One"; "plus:delete" -> "Delete account"; "plus:time" -> "Time management"; "plus:story" -> "Story, sharing and location"
+    "plus:status" -> "Account status"; "plus:tv" -> "MILAN for TV"; "plus:acct" -> "Account type and tools"; "plus:dash" -> "Professional dashboard"; "plus:one" -> "MILAN One"; "plus:delete" -> "Delete account"; "plus:super" -> "Supervision"; "plus:time" -> "Time management"; "plus:story" -> "Story, sharing and location"
     "plus:interactions" -> "Tags, mentions and comments"; "plus:content" -> "Content preferences"; "plus:media" -> "App and media"
     "plus:hiddenWords", "plus:words" -> "Hidden words"; "plus:close" -> "Close Friends"; "plus:dwn:muted" -> "Muted"; "plus:dwn:restricted" -> "Restricted"; "plus:list:restricted" -> "Restricted"; "plus:list:muted" -> "Muted"; "plus:list:favorites" -> "Favorites"
     else -> "Settings"
@@ -408,7 +409,7 @@ private fun SpHome(onLogout: () -> Unit, onAuthFail: () -> Unit, open: (String) 
     val blocked = info?.optInt("blockedCount", 0)?.takeIf { it > 0 }?.toString() ?: ""
     val groups = listOf(
         "Your account" to listOf(SpItem("account", "Account", Icons.Rounded.AccountCircle), SpItem("password", "Password and security", Icons.Rounded.Key), SpItem("plus:status", "Account status", Icons.Rounded.VerifiedUser)),
-        "How you use MILAN" to listOf(SpItem("notif", "Notifications", Icons.Rounded.Notifications), SpItem("plus:time", "Time management", Icons.Rounded.Timer), SpItem("plus:tv", "MILAN for TV", Icons.Rounded.Tv), SpItem("plus:acct", "Account type and tools", Icons.Rounded.Work), SpItem("plus:dash", "Professional dashboard", Icons.Rounded.Insights), SpItem("plus:one", "MILAN One", Icons.Rounded.Devices), SpItem("plus:delete", "Delete account", Icons.Rounded.DeleteForever)),
+        "How you use MILAN" to listOf(SpItem("notif", "Notifications", Icons.Rounded.Notifications), SpItem("plus:time", "Time management", Icons.Rounded.Timer), SpItem("plus:tv", "MILAN for TV", Icons.Rounded.Tv), SpItem("plus:acct", "Account type and tools", Icons.Rounded.Work), SpItem("plus:dash", "Professional dashboard", Icons.Rounded.Insights), SpItem("plus:one", "MILAN One", Icons.Rounded.Devices), SpItem("plus:super", "Supervision", Icons.Rounded.FamilyRestroom), SpItem("plus:delete", "Delete account", Icons.Rounded.DeleteForever)),
         "Who can see your content" to listOf(SpItem("privacy", "Profile privacy and activity status", Icons.Rounded.Lock, vis), SpItem("plus:close", "Close Friends", Icons.Rounded.Stars, closeN), SpItem("plus:story", "Story, sharing and location", Icons.Rounded.AutoStories), SpItem("blocked", "Blocked", Icons.Rounded.Block, blocked)),
         "How others can interact with you" to listOf(SpItem("privacy", "Messages and friend requests", Icons.Rounded.Chat), SpItem("plus:interactions", "Tags, mentions and comments", Icons.Rounded.AlternateEmail), SpItem("plus:dwn:restricted", "Restricted", Icons.Rounded.PersonOff, dcnt("restricted")), SpItem("plus:words", "Hidden words", Icons.Rounded.TextFields)),
         "What you see" to listOf(SpItem("plus:list:favorites", "Favorites", Icons.Rounded.Star, cnt("favorites")), SpItem("plus:dwn:muted", "Muted", Icons.Rounded.NotificationsOff, dcnt("muted")), SpItem("plus:content", "Content preferences and like counts", Icons.Rounded.Tune)),
@@ -456,6 +457,7 @@ private fun SpPage(page: String, onAuthFail: () -> Unit) {
         page == "dash" -> SpDash(onAuthFail)
         page == "one" -> SpOne(onAuthFail)
         page == "delete" -> SpDelete(onAuthFail)
+        page == "super" -> SpSuper(onAuthFail)
         page.startsWith("list:") -> SpList(page.removePrefix("list:"), onAuthFail)
         page == "hiddenWords" || page == "words" -> SpWords(onAuthFail)
         page == "close" -> SpClose(onAuthFail)
@@ -1044,5 +1046,77 @@ private fun SpDelete(onAuthFail: () -> Unit) {
         }) { Text(if (busy) "Please wait..." else "Delete my account") }
         if (msg.isNotEmpty()) Text(msg, color = if (done) MT.c(0xFFFBBF24) else Bad, fontSize = 14.sp, modifier = Modifier.padding(top = 12.dp))
         Spacer(Modifier.height(24.dp))
+    }
+}
+
+/* MILAN-SUPERVISION: teen supervision */
+@Composable
+private fun SpSuper(onAuthFail: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    var d by remember { mutableStateOf<JSONObject?>(null) }
+    var err by remember { mutableStateOf("") }
+    var round by remember { mutableIntStateOf(0) }
+    var code by remember { mutableStateOf("") }
+    var inCode by remember { mutableStateOf("") }
+    var msg by remember { mutableStateOf("") }
+    var msgOk by remember { mutableStateOf(true) }
+    var busy by remember { mutableStateOf(false) }
+    LaunchedEffect(round) {
+        try { d = Api.supervision(); err = "" } catch (e: AuthException) { onAuthFail() } catch (e: Exception) { err = e.message ?: "Could not load supervision." }
+    }
+    fun act(block: suspend () -> String) {
+        busy = true; msg = ""
+        scope.launch {
+            try { msg = block(); msgOk = true; round++ }
+            catch (e: AuthException) { onAuthFail() } catch (e: Exception) { msg = e.message ?: "Something went wrong."; msgOk = false }
+            busy = false
+        }
+    }
+    val sec = MT.c(0xFFC4B5FD)
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 8.dp)) {
+        Text("Supervision", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+        Text("A parent or guardian can support a teen on MILAN. While supervision is on, the teen's account stays private and the parent sets the daily time limit.", color = MT.c(0x99FFFFFF), fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp, bottom = 12.dp))
+        val o = d
+        if (o == null) {
+            Text(if (err.isNotEmpty()) err else "Loading...", color = if (err.isNotEmpty()) Bad else MT.c(0x99FFFFFF), fontSize = 14.sp)
+        } else {
+            val me = o.optJSONObject("me") ?: JSONObject()
+            val asTeen = o.optJSONObject("asTeen")
+            val kids = o.optJSONArray("asParent") ?: JSONArray()
+            Text("For teens", color = sec, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 10.dp))
+            if (asTeen != null) {
+                Text("You are supervised by " + asTeen.optString("name").ifEmpty { "a parent" } + ". Your account stays private and your parent sets your daily limit.", color = Color.White, fontSize = 14.sp, lineHeight = 21.sp, modifier = Modifier.padding(top = 6.dp))
+                Text("Stop supervision", color = Bad, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 8.dp).clickable(enabled = !busy) { act { Api.superEnd(me.optString("did")); "Supervision has ended." } }.padding(vertical = 6.dp))
+            } else if (me.optBoolean("isTeen")) {
+                Text("Create a code and give it to your parent. They enter it in MILAN, Settings, Supervision. Your account is set to private.", color = Color.White, fontSize = 14.sp, lineHeight = 21.sp, modifier = Modifier.padding(top = 6.dp, bottom = 10.dp))
+                Button(enabled = !busy, modifier = Modifier.fillMaxWidth(), onClick = { act { val r = Api.superCode(); code = r.optString("code"); "Give this code to your parent. It works for 10 minutes." } }) { Text("Create a code for my parent") }
+                if (code.isNotEmpty()) Text(code, color = Color.White, fontSize = 36.sp, fontWeight = FontWeight.Bold, letterSpacing = 6.sp, modifier = Modifier.padding(top = 12.dp))
+            } else {
+                Text("Supervision is for accounts under 18. If you are a teen, add your birthday in Edit profile first.", color = MT.c(0x99FFFFFF), fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp))
+            }
+            Text("For parents", color = sec, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 24.dp, bottom = 6.dp))
+            OutlinedTextField(value = inCode, onValueChange = { v -> inCode = v.uppercase().filter { it.isLetterOrDigit() || it == '-' }.take(7); msg = "" }, singleLine = true, label = { Text("Code from your teen's phone") }, modifier = Modifier.fillMaxWidth(),
+                colors = OutlinedTextFieldDefaults.colors(focusedTextColor = Color.White, unfocusedTextColor = Color.White, focusedBorderColor = Ok, unfocusedBorderColor = MT.c(0x33FFFFFF), focusedLabelColor = Ok, unfocusedLabelColor = MT.c(0x99FFFFFF), cursorColor = Ok))
+            Spacer(Modifier.height(10.dp))
+            Button(enabled = !busy && inCode.count { it.isLetterOrDigit() } == 6, modifier = Modifier.fillMaxWidth(), onClick = { act { val m = Api.superAccept(inCode); inCode = ""; m.ifEmpty { "You now supervise this account." } } }) { Text("Supervise") }
+            for (i in 0 until kids.length()) {
+                val k = kids.optJSONObject(i) ?: continue
+                val kd = k.optString("did"); val lim = k.optInt("dailyLimitMin")
+                Column(Modifier.fillMaxWidth().padding(top = 14.dp).clip(RoundedCornerShape(16.dp)).background(MT.c(0x14FFFFFF)).padding(14.dp)) {
+                    Text(k.optString("name").ifEmpty { "Teen account" }, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                    Text(k.optInt("followers").toString() + " followers  \u00b7  " + k.optInt("following") + " following  \u00b7  " + (if (k.optString("visibility") == "public") "Public account" else "Private account"), color = MT.c(0x99FFFFFF), fontSize = 12.sp, modifier = Modifier.padding(top = 2.dp))
+                    Text("Daily limit", color = Color.White, fontSize = 13.sp, modifier = Modifier.padding(top = 12.dp))
+                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(0 to "Off", 15 to "15 min", 30 to "30 min", 60 to "1 hour", 90 to "1.5 hours", 120 to "2 hours", 180 to "3 hours").forEach { (m, lbl) ->
+                            val on = m == lim
+                            Text(lbl, color = if (on) Color.Black else Color.White, fontSize = 13.sp, modifier = Modifier.clip(RoundedCornerShape(20.dp)).background(if (on) Ok else MT.c(0x22FFFFFF)).clickable(enabled = !busy) { act { Api.superLimit(kd, m); "Daily limit updated." } }.padding(horizontal = 12.dp, vertical = 7.dp))
+                        }
+                    }
+                    Text("Stop supervising", color = Bad, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 12.dp).clickable(enabled = !busy) { act { Api.superEnd(kd); "Supervision has ended." } }.padding(vertical = 4.dp))
+                }
+            }
+            if (msg.isNotEmpty()) Text(msg, color = if (msgOk) Ok else Bad, fontSize = 14.sp, modifier = Modifier.padding(top = 12.dp))
+            Spacer(Modifier.height(24.dp))
+        }
     }
 }

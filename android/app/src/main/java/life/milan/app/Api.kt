@@ -395,6 +395,11 @@ object Api {
     suspend fun sessionEnd(id: String) { call("/api/sessions/" + enc(id), "DELETE") }
     suspend fun logoutOthers(): String = JSONObject(call("/api/sessions/logout-others", "POST", JSONObject())).optString("token")
     suspend fun deleteAccount(pw: String, confirm: String): String = JSONObject(call("/api/account/delete", "POST", JSONObject().put("password", pw).put("confirm", confirm))).optString("purgeOn")
+    suspend fun supervision(): JSONObject = JSONObject(call("/api/supervision"))
+    suspend fun superCode(): JSONObject = JSONObject(call("/api/supervision/code", "POST", JSONObject()))
+    suspend fun superAccept(code: String): String = JSONObject(call("/api/supervision/accept", "POST", JSONObject().put("code", code))).optString("message")
+    suspend fun superLimit(did: String, min: Int) { call("/api/supervision/" + enc(did) + "/limit", "PUT", JSONObject().put("min", min)) }
+    suspend fun superEnd(did: String) { call("/api/supervision/" + enc(did), "DELETE") }
 
     suspend fun createPost(text: String, mode: String, mime: String?, size: Long, name: String, story: Boolean, parent: String = ""): Pair<String, String?> {
         val b = JSONObject().put("text", text).put("accessMode", mode)
