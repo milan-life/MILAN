@@ -467,7 +467,7 @@ private fun SpSection(sec: String, onAuthFail: () -> Unit) {
         val before = d
         data = JSONObject(d.toString()).put(k, v)
         scope.launch {
-            try { data = Api.savePlus(sec, JSONObject().put(k, v)).optJSONObject(sec) ?: data; if (sec == "content" && k == "hideLikeCounts" && v is Boolean) SpView.hideCounts = v }
+            try { data = Api.savePlus(sec, JSONObject().put(k, v)).optJSONObject(sec) ?: data; if (sec == "content" && k == "hideLikeCounts" && v is Boolean) SpView.hideCounts = v; if (sec == "time" && k == "dailyLimitMin") SpView.dailyLimit = v.toString().toIntOrNull() ?: SpView.dailyLimit }
             catch (e: AuthException) { onAuthFail() }
             catch (e: Exception) { data = before; android.widget.Toast.makeText(ctx, e.message ?: "Could not save.", android.widget.Toast.LENGTH_SHORT).show() }
         }
@@ -723,5 +723,37 @@ private fun SpWords(onAuthFail: () -> Unit) {
 /* MILAN-SETTINGS-VIEW: "what you see" settings that the whole app reads */
 object SpView {
     var hideCounts by mutableStateOf(false)
-    suspend fun load() { hideCounts = Api.settingsPlus().optJSONObject("plus")?.optJSONObject("content")?.optBoolean("hideLikeCounts") == true }
+    var dailyLimit by mutableIntStateOf(0)
+    suspend fun load() {
+        val p = Api.settingsPlus().optJSONObject("plus")
+        hideCounts = p?.optJSONObject("content")?.optBoolean("hideLikeCounts") == true
+        val t = p?.optJSONObject("time")
+        dailyLimit = t?.optInt("dailyLimitMin") ?: 0
+        val tz = java.util.TimeZone.getDefault().id
+        if (t != null && t.optString("tz") != tz) runCatching { Api.savePlus("time", JSONObject().put("tz", tz)) }
+    }
+}
+
+/* MILAN-TIME-GUARD: counts minutes while MILAN is on screen and reminds once a day when the daily limit is reached */
+@Composable
+fun SpTimeGuard() {
+    val ctx = LocalContext.current
+    val owner = androidx.compose.ui.platform.LocalLifecycleOwner.current
+    var show by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        val prefs = ctx.getSharedPreferences("milan_time", Context.MODE_PRIVATE)
+        while (true) {
+            kotlinx.coroutines.delay(60_000)
+            if (!owner.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) continue
+            val day = java.text.SimpleDateFormat("yyyyMMdd", java.util.Locale.US).format(java.util.Date())
+            val used = prefs.getInt("m_" + day, 0) + 1
+            prefs.edit().putInt("m_" + day, used).apply()
+            val lim = SpView.dailyLimit
+            if (lim > 0 && used >= lim && prefs.getString("shown", "") != day) { prefs.edit().putString("shown", day).apply(); show = true }
+        }
+    }
+    if (show) AlertDialog(onDismissRequest = { show = false },
+        title = { Text("Daily limit reached") },
+        text = { Text("You have used MILAN for " + SpView.dailyLimit + " minutes today, the limit you set. You can change it in Settings, Time management.") },
+        confirmButton = { TextButton(onClick = { show = false }) { Text("OK") } })
 }

@@ -148,6 +148,7 @@ fun MainScreen(onAuthFail: () -> Unit, onLogout: () -> Unit) {
     val didCtx = androidx.compose.ui.platform.LocalContext.current
     LaunchedEffect(Unit) { try { DidDevice.ensureEnrolled(didCtx) } catch (e: Exception) { } }
     LaunchedEffect(Unit) { try { SpView.load() } catch (e: Exception) { } }
+    SpTimeGuard()
     LaunchedEffect(StorageNav.open.value) { if (StorageNav.open.value) drawer.close() }
     LaunchedEffect(AiNav.open.value) { if (AiNav.open.value) drawer.close() }
     LaunchedEffect(ReelNav.target.value) { if (ReelNav.target.value.isNotEmpty()) { tab = 1; clearOverlays() } }

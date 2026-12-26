@@ -1801,7 +1801,27 @@ var milanDwn = require("./milan_posts.js")(app, pool, dwnSpaceDir, path, fs, che
 try { require("./milan_ondc.js")(app, function () { return { jwt: jwt, JWT_SECRET: JWT_SECRET }; }); } catch (e) { console.error("ondc module:", e.message); }
 require("./milan_travel.js")(app, milanDwn);
 var milanPush = require("./milan_push.js")(app, pool, spMe);
-function pushNotify(toDid, kind, fromDid, url) {
+/* MILAN-QUIET: during a user's quiet hours (in their own time zone) push notifications are held back; in-app notifications still arrive */
+var __quietCache = new Map();
+function quietIn(t) {
+  if (!t || !t.quietMode) return false;
+  var now; try { now = new Intl.DateTimeFormat("en-GB", { timeZone: t.tz || "Asia/Kolkata", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date()); } catch (e) { return false; }
+  var mins = function (x) { var p = String(x).split(":"); return (parseInt(p[0], 10) || 0) * 60 + (parseInt(p[1], 10) || 0); };
+  var n = mins(now), f = mins(t.quietFrom), to = mins(t.quietTo);
+  return f <= to ? (n >= f && n < to) : (n >= f || n < to);
+}
+async function quietNow(did) {
+  if (!app.locals.milanSettingsByDid || !did) return false;
+  var c = __quietCache.get(did);
+  if (!c || Date.now() - c.at > 120000) { try { c = { at: Date.now(), t: (await app.locals.milanSettingsByDid(did)).plus.time }; __quietCache.set(did, c); if (__quietCache.size > 50000) __quietCache.clear(); } catch (e) { return false; } }
+  return quietIn(c.t);
+}
+function quietCached(did) {
+  var c = __quietCache.get(did);
+  if (!c || Date.now() - c.at > 120000) quietNow(did).catch(function () {});
+  return c ? quietIn(c.t) : false;
+}
+function pushNotify(toDid, kind, fromDid, url) { /* MILAN-QUIET */ if (quietCached(toDid)) return;
   if (!milanPush || !toDid || !fromDid) return;
   milanPush.nameOf(fromDid).then(function (n) {
     var b = kind === "follow_request" ? n + " sent you a follow request" : kind === "follow_accepted" ? n + " accepted your follow request" : n + " sent you a message";

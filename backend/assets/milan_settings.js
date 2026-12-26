@@ -92,7 +92,7 @@ module.exports = function (app, pool, jwt, JWT_SECRET, bcrypt) {
     story: { replies: ["everyone", "following", "off"], allowLocation: false, allowResharing: true },
     interactions: { tags: ["everyone", "following", "noone"], mentions: ["everyone", "following", "noone"], comments: ["everyone", "following", "off"], allowDownloads: false },
     content: { hideLikeCounts: false, sensitive: ["standard", "less"] },
-    time: { dailyLimitMin: [0, 600], quietMode: false, quietFrom: "22:00", quietTo: "07:00" },
+    time: { dailyLimitMin: [0, 600], quietMode: false, quietFrom: "22:00", quietTo: "07:00", tz: "Asia/Kolkata" },
     media: { dataSaver: false, highQualityUploads: true, autoplay: ["always", "wifi", "never"], captions: false, reduceMotion: false, textSize: ["default", "small", "large"] },
     hiddenWords: { filterOffensive: true, applyToMessages: true, words: [] }
   };
@@ -104,7 +104,11 @@ module.exports = function (app, pool, jwt, JWT_SECRET, bcrypt) {
       return spec.indexOf(v) >= 0 ? v : undefined;
     }
     if (typeof spec === "boolean") return typeof v === "boolean" ? v : undefined;
-    if (typeof spec === "string") return (typeof v === "string" && /^([01]\d|2[0-3]):[0-5]\d$/.test(v)) ? v : undefined;
+    if (typeof spec === "string") {
+      if (/^\d\d:\d\d$/.test(spec)) return (typeof v === "string" && /^([01]\d|2[0-3]):[0-5]\d$/.test(v)) ? v : undefined;
+      if (typeof v !== "string" || v.length > 64 || !/^[A-Za-z_]+(\/[A-Za-z0-9_+\-]+){0,2}$/.test(v)) return undefined;
+      try { new Intl.DateTimeFormat("en-US", { timeZone: v }); return v; } catch (e) { return undefined; }
+    }
     return undefined;
   }
   function plusDefault(spec) { if (Array.isArray(spec)) return spec.length ? spec[0] : []; return spec; }
