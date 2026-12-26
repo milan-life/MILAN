@@ -1003,10 +1003,21 @@ module.exports = function (app, pool, dwnSpaceDir, path, fs, checkQuota) {
       var all = [].concat.apply([], lists).sort(function (a, b) { return b.createdMs - a.createdMs; });
       var more = all.length > limit;
       all = all.slice(0, limit);
+      /* MILAN-FAVORITES: on the home feed, recent posts (48 h) from your Favorites move to the top of the page; paging stays on the oldest post */
+      var pageMin = all.length ? all[all.length - 1].createdMs : null;
+      if (scope === "home" && all.length > 1 && app.locals.milanSettingsOf && d.id) {
+        try {
+          var favSet = {}; ((await app.locals.milanSettingsOf(d.id)).plus.lists.favorites || []).forEach(function (f) { if (f && f.did) favSet[f.did] = 1; });
+          if (Object.keys(favSet).length) {
+            var cut = Date.now() - 48 * 3600 * 1000;
+            all.sort(function (a, b) { var fa = favSet[a.owner] && a.createdMs > cut ? 1 : 0, fb = favSet[b.owner] && b.createdMs > cut ? 1 : 0; return (fb - fa) || (b.createdMs - a.createdMs); });
+          }
+        } catch (e) { console.error("favorites:", e.message); }
+      }
       var owners = all.map(function (x) { return x.owner; }).filter(function (x, i, arr) { return arr.indexOf(x) === i; });
       var names = await nameMap(owners);
       res.set("Cache-Control", "no-store");
-      res.json(__cvMix({ items: all.map(function (x) { return toItem(x, names[x.owner], d); }), hasMore: more, nextBefore: all.length ? all[all.length - 1].createdMs : null }, scope, before));
+      res.json(__cvMix({ items: all.map(function (x) { return toItem(x, names[x.owner], d); }), hasMore: more, nextBefore: pageMin }, scope, before));
     } catch (e) { console.error("posts feed:", e.message); res.status(500).json({ error: "Could not load posts." }); }
   });
 

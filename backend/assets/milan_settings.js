@@ -142,6 +142,7 @@ module.exports = function (app, pool, jwt, JWT_SECRET, bcrypt) {
     if (b.did) { var did = String(b.did).trim(); if (!/^did:[a-z0-9]+:[A-Za-z0-9._:-]{4,200}$/.test(did)) return res.status(400).json({ error: "That does not look like a DID." }); item = { did: did }; }
     else if (b.email) { var em = String(b.email).trim().toLowerCase(); if (em.length > 255 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(em)) return res.status(400).json({ error: "That does not look like an email." }); item = { email: em }; }
     else return res.status(400).json({ error: "Enter a DID or email." });
+    if (item.email && !item.did) { var [ux] = await pool.execute("SELECT did FROM users WHERE email = ?", [item.email]); if (ux.length && ux[0].did) item.did = ux[0].did; }
     if ((item.did && item.did === u.did) || (item.email && item.email === String(u.email || "").toLowerCase())) return res.status(400).json({ error: "You cannot add yourself." });
     var s = await load(u), p = plusMerge(s.plus), key = item.did || item.email;
     if (!p.lists[name].some(function (x) { return (x.did || x.email) === key; })) {
