@@ -30,6 +30,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.shape.CircleShape
 import org.json.JSONArray
+import kotlinx.coroutines.delay
 
 private val Ok = MT.c(0xFF34D399)
 private val Bad = MT.c(0xFFF87171)
@@ -358,7 +359,7 @@ private val SP_UI = mapOf(
         SpOpt("textSize", "Text size", "", listOf("default" to "Default", "small" to "Small", "large" to "Large"))))
 
 private fun spTitle(page: String): String = when (page) {
-    "plus:status" -> "Account status"; "plus:tv" -> "MILAN for TV"; "plus:acct" -> "Account type and tools"; "plus:dash" -> "Professional dashboard"; "plus:one" -> "MILAN One"; "plus:time" -> "Time management"; "plus:story" -> "Story, sharing and location"
+    "plus:status" -> "Account status"; "plus:tv" -> "MILAN for TV"; "plus:acct" -> "Account type and tools"; "plus:dash" -> "Professional dashboard"; "plus:one" -> "MILAN One"; "plus:delete" -> "Delete account"; "plus:time" -> "Time management"; "plus:story" -> "Story, sharing and location"
     "plus:interactions" -> "Tags, mentions and comments"; "plus:content" -> "Content preferences"; "plus:media" -> "App and media"
     "plus:hiddenWords", "plus:words" -> "Hidden words"; "plus:close" -> "Close Friends"; "plus:dwn:muted" -> "Muted"; "plus:dwn:restricted" -> "Restricted"; "plus:list:restricted" -> "Restricted"; "plus:list:muted" -> "Muted"; "plus:list:favorites" -> "Favorites"
     else -> "Settings"
@@ -407,7 +408,7 @@ private fun SpHome(onLogout: () -> Unit, onAuthFail: () -> Unit, open: (String) 
     val blocked = info?.optInt("blockedCount", 0)?.takeIf { it > 0 }?.toString() ?: ""
     val groups = listOf(
         "Your account" to listOf(SpItem("account", "Account", Icons.Rounded.AccountCircle), SpItem("password", "Password and security", Icons.Rounded.Key), SpItem("plus:status", "Account status", Icons.Rounded.VerifiedUser)),
-        "How you use MILAN" to listOf(SpItem("notif", "Notifications", Icons.Rounded.Notifications), SpItem("plus:time", "Time management", Icons.Rounded.Timer), SpItem("plus:tv", "MILAN for TV", Icons.Rounded.Tv), SpItem("plus:acct", "Account type and tools", Icons.Rounded.Work), SpItem("plus:dash", "Professional dashboard", Icons.Rounded.Insights), SpItem("plus:one", "MILAN One", Icons.Rounded.Devices)),
+        "How you use MILAN" to listOf(SpItem("notif", "Notifications", Icons.Rounded.Notifications), SpItem("plus:time", "Time management", Icons.Rounded.Timer), SpItem("plus:tv", "MILAN for TV", Icons.Rounded.Tv), SpItem("plus:acct", "Account type and tools", Icons.Rounded.Work), SpItem("plus:dash", "Professional dashboard", Icons.Rounded.Insights), SpItem("plus:one", "MILAN One", Icons.Rounded.Devices), SpItem("plus:delete", "Delete account", Icons.Rounded.DeleteForever)),
         "Who can see your content" to listOf(SpItem("privacy", "Profile privacy and activity status", Icons.Rounded.Lock, vis), SpItem("plus:close", "Close Friends", Icons.Rounded.Stars, closeN), SpItem("plus:story", "Story, sharing and location", Icons.Rounded.AutoStories), SpItem("blocked", "Blocked", Icons.Rounded.Block, blocked)),
         "How others can interact with you" to listOf(SpItem("privacy", "Messages and friend requests", Icons.Rounded.Chat), SpItem("plus:interactions", "Tags, mentions and comments", Icons.Rounded.AlternateEmail), SpItem("plus:dwn:restricted", "Restricted", Icons.Rounded.PersonOff, dcnt("restricted")), SpItem("plus:words", "Hidden words", Icons.Rounded.TextFields)),
         "What you see" to listOf(SpItem("plus:list:favorites", "Favorites", Icons.Rounded.Star, cnt("favorites")), SpItem("plus:dwn:muted", "Muted", Icons.Rounded.NotificationsOff, dcnt("muted")), SpItem("plus:content", "Content preferences and like counts", Icons.Rounded.Tune)),
@@ -454,6 +455,7 @@ private fun SpPage(page: String, onAuthFail: () -> Unit) {
         page == "acct" -> SpAcct(onAuthFail)
         page == "dash" -> SpDash(onAuthFail)
         page == "one" -> SpOne(onAuthFail)
+        page == "delete" -> SpDelete(onAuthFail)
         page.startsWith("list:") -> SpList(page.removePrefix("list:"), onAuthFail)
         page == "hiddenWords" || page == "words" -> SpWords(onAuthFail)
         page == "close" -> SpClose(onAuthFail)
@@ -1007,5 +1009,40 @@ private fun SpOne(onAuthFail: () -> Unit) {
             if (msg.isNotEmpty()) Text(msg, color = if (msgOk) Ok else Bad, fontSize = 14.sp, modifier = Modifier.padding(top = 10.dp))
             Spacer(Modifier.height(24.dp))
         }
+    }
+}
+
+/* MILAN-ACCOUNT-DELETE: delete my account */
+@Composable
+private fun SpDelete(onAuthFail: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    var pw by remember { mutableStateOf("") }
+    var cf by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var done by remember { mutableStateOf(false) }
+    var msg by remember { mutableStateOf("") }
+    val fc = OutlinedTextFieldDefaults.colors(focusedTextColor = Color.White, unfocusedTextColor = Color.White, focusedBorderColor = Bad, unfocusedBorderColor = MT.c(0x33FFFFFF), focusedLabelColor = Bad, unfocusedLabelColor = MT.c(0x99FFFFFF), cursorColor = Bad)
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 8.dp)) {
+        Text("Delete account", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+        Text("What happens when you delete your account", color = MT.c(0xFFC4B5FD), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 14.dp))
+        Text("1. You are signed out on every device straight away.\n2. After 30 days, your profile, posts, followers, settings, chats and your DWN space are deleted for good. This cannot be undone.\n3. Payment records are kept, because accounting rules require them.\n4. Changed your mind? Sign in again within 30 days and the deletion is cancelled.", color = Color.White, fontSize = 14.sp, lineHeight = 21.sp, modifier = Modifier.padding(top = 6.dp, bottom = 18.dp))
+        OutlinedTextField(value = pw, onValueChange = { pw = it; msg = "" }, singleLine = true, enabled = !done, label = { Text("Your password") }, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth(), colors = fc)
+        Spacer(Modifier.height(10.dp))
+        OutlinedTextField(value = cf, onValueChange = { cf = it.take(10); msg = "" }, singleLine = true, enabled = !done, label = { Text("Type DELETE to confirm") }, modifier = Modifier.fillMaxWidth(), colors = fc)
+        Spacer(Modifier.height(14.dp))
+        Button(enabled = !busy && !done && pw.isNotEmpty() && cf.trim() == "DELETE", modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = Bad, contentColor = Color.White), onClick = {
+            busy = true; msg = ""
+            scope.launch {
+                try {
+                    val on = Api.deleteAccount(pw, cf.trim())
+                    done = true; pw = ""
+                    msg = "Your account will be deleted for good" + (if (on.isNotEmpty()) " on $on" else " in 30 days") + ". Signing you out now. Sign in again before then to cancel."
+                    busy = false
+                    delay(5000); onAuthFail()
+                } catch (e: AuthException) { onAuthFail() } catch (e: Exception) { msg = e.message ?: "Could not delete the account."; busy = false }
+            }
+        }) { Text(if (busy) "Please wait..." else "Delete my account") }
+        if (msg.isNotEmpty()) Text(msg, color = if (done) MT.c(0xFFFBBF24) else Bad, fontSize = 14.sp, modifier = Modifier.padding(top = 12.dp))
+        Spacer(Modifier.height(24.dp))
     }
 }

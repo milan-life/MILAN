@@ -394,6 +394,7 @@ object Api {
     suspend fun sessions(): JSONObject = JSONObject(call("/api/sessions"))
     suspend fun sessionEnd(id: String) { call("/api/sessions/" + enc(id), "DELETE") }
     suspend fun logoutOthers(): String = JSONObject(call("/api/sessions/logout-others", "POST", JSONObject())).optString("token")
+    suspend fun deleteAccount(pw: String, confirm: String): String = JSONObject(call("/api/account/delete", "POST", JSONObject().put("password", pw).put("confirm", confirm))).optString("purgeOn")
 
     suspend fun createPost(text: String, mode: String, mime: String?, size: Long, name: String, story: Boolean, parent: String = ""): Pair<String, String?> {
         val b = JSONObject().put("text", text).put("accessMode", mode)

@@ -1046,6 +1046,7 @@ function mintToken(p, req, kind) {
   var jti = crypto.randomBytes(9).toString("hex");
   var tok = jwt.sign(Object.assign({}, p, { jti: jti }), JWT_SECRET, { expiresIn: "7d" });
   try { pool.execute("INSERT INTO milan_sessions (jti, did, label, kind, last_seen) VALUES (?, ?, ?, ?, NOW())", [jti, String(p.did || ""), sessLabel(req, kind), kind || "sign-in"]).catch(function (e) { console.error("session save:", e.message); }); } catch (e) { console.error("session save:", e.message); }
+  try { pool.execute("UPDATE account_deletions SET status = 'cancelled', cancelled_at = NOW() WHERE did = ? AND status = 'scheduled'", [String(p.did || "")]).catch(function () {}); } catch (e) {}
   return tok;
 }
 function sessTok(req) {
@@ -1094,6 +1095,74 @@ app.post("/api/sessions/logout-others", async function (req, res) {
     res.json({ ok: true, token: tok });
   } catch (e) { console.error("logout others:", e.message); if (!res.headersSent) res.status(500).json({ error: "Could not sign out the other devices." }); }
 });
+/* MILAN-ACCOUNT-DELETE: signed out everywhere at once, data removed for good after 30 days, signing in again cancels (see mintToken) */
+var __delHits = new Map();
+pool.query("CREATE TABLE IF NOT EXISTS account_deletions (id INT AUTO_INCREMENT PRIMARY KEY, user_id INT NOT NULL, did VARCHAR(255) NOT NULL, space_id VARCHAR(64) NULL, requested_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, purge_after DATETIME NOT NULL, status VARCHAR(12) NOT NULL, cancelled_at DATETIME NULL, done_at DATETIME NULL, note VARCHAR(255) NULL, INDEX (did), INDEX (status, purge_after))").catch(function (e) { console.error("account delete init:", e.message); });
+app.post("/api/account/delete", async function (req, res) {
+  var d = sessTok(req); if (!d) return res.status(401).json({ error: "Please sign in again." });
+  try {
+    var now = Date.now(), hits = (__delHits.get(String(d.did)) || []).filter(function (t) { return t > now - 900000; });
+    if (hits.length >= 5) return res.status(429).json({ error: "Too many tries. Wait 15 minutes and try again." });
+    hits.push(now); __delHits.set(String(d.did), hits); if (__delHits.size > 20000) __delHits.clear();
+    var b = req.body || {};
+    if (String(b.confirm || "").trim() !== "DELETE") return res.status(400).json({ error: "Type DELETE to confirm." });
+    var u = ((await pool.execute("SELECT id, did, space_id, password_hashed FROM users WHERE id = ? LIMIT 1", [d.id]))[0] || [])[0];
+    if (!u || !u.did || !(u.id > 0)) return res.status(401).json({ error: "Please sign in again." });
+    if (u.password_hashed && !(await bcrypt.compare(String(b.password || ""), u.password_hashed))) return res.status(400).json({ error: "Password is incorrect." });
+    await pool.execute("UPDATE account_deletions SET status = 'replaced' WHERE did = ? AND status = 'scheduled'", [String(u.did)]);
+    await pool.execute("INSERT INTO account_deletions (user_id, did, space_id, purge_after, status) VALUES (?, ?, ?, NOW() + INTERVAL 30 DAY, 'scheduled')", [u.id, String(u.did), u.space_id || null]);
+    var after = Math.floor(Date.now() / 1000) + 1;
+    await pool.execute("INSERT INTO milan_logout_after (did, after_sec) VALUES (?, ?) ON DUPLICATE KEY UPDATE after_sec = VALUES(after_sec)", [String(u.did), after]);
+    __sessAfter.set(String(u.did), after);
+    var pa = ((await pool.query("SELECT DATE_FORMAT(NOW() + INTERVAL 30 DAY, '%d %b %Y') AS p"))[0] || [])[0];
+    res.json({ ok: true, purgeOn: pa ? pa.p : "" });
+  } catch (e) { console.error("account delete:", e.message); if (!res.headersSent) res.status(500).json({ error: "Could not delete the account. Try again." }); }
+});
+async function accPurgeOne(r) {
+  var D = String(r.did || ""), U = Number(r.user_id) || 0, S = String(r.space_id || ""), bad = [];
+  if (!D || !(U > 0)) { await pool.execute("UPDATE account_deletions SET status = 'error', note = 'missing did or user id' WHERE id = ?", [r.id]); return; }
+  var em = ""; try { var ur = ((await pool.execute("SELECT email FROM users WHERE id = ? LIMIT 1", [U]))[0] || [])[0]; em = ur ? String(ur.email || "") : ""; } catch (e) {}
+  var okSpace = /^space-[0-9a-f]{24}$/.test(S);
+  var Q = [
+    ["DELETE FROM connections WHERE from_did = ? OR to_did = ?", [D, D]],
+    ["DELETE FROM device_keys WHERE user_id = ? OR did = ?", [U, D]],
+    ["DELETE FROM email_tokens WHERE user_id = ?", [U]],
+    ["DELETE FROM fcm_tokens WHERE did = ?", [D]],
+    ["DELETE FROM fl_credits WHERE user_id = ?", [U]],
+    ["DELETE FROM fl_devs WHERE user_id = ?", [U]],
+    ["DELETE FROM fl_keys WHERE user_id = ?", [U]],
+    ["DELETE FROM fl_usage WHERE user_id = ?", [U]],
+    ["DELETE FROM follows WHERE follower = ? OR followee = ?", [D, D]],
+    ["DELETE FROM milan_sessions WHERE did = ?", [D]],
+    ["DELETE FROM notifications WHERE from_did = ? OR to_did = ?", [D, D]],
+    ["DELETE FROM passkeys WHERE user_id = ?", [U]],
+    ["DELETE FROM posts WHERE user_id = ? OR did = ?", [U, D]],
+    ["DELETE FROM post_views WHERE viewer = ?", [D]],
+    ["DELETE FROM profile_ext WHERE did = ?", [D]],
+    ["DELETE FROM push_subscriptions WHERE did = ?", [D]],
+    ["DELETE FROM user_plans WHERE user_id = ?", [U]],
+    ["DELETE FROM user_settings WHERE user_id = ?", [U]],
+    ["DELETE FROM welcome_mails WHERE user_id = ?", [U]]
+  ];
+  if (okSpace) Q.push(["DELETE FROM post_views WHERE post_id LIKE ?", [S.replace(/^space-/, "") + "\\_%"]]);
+  if (em) Q.push(["DELETE FROM mail_broadcasts WHERE email = ?", [em]]);
+  Q.push(["DELETE FROM users WHERE id = ?", [U]]);
+  Q.push(["DELETE FROM milan_logout_after WHERE did = ?", [D]]);
+  for (var i = 0; i < Q.length; i++) { try { await pool.execute(Q[i][0], Q[i][1]); } catch (e) { bad.push(Q[i][0].split(" ")[2] + ": " + String(e.message).slice(0, 50)); } }
+  if (okSpace) {
+    var dirs = ["/var/lib/milan-dwn/users", path.join(__dirname, "../../DWN")];
+    for (var j = 0; j < dirs.length; j++) { try { await require("fs").promises.rm(path.join(dirs[j], S), { recursive: true, force: true }); } catch (e) { bad.push("files: " + String(e.message).slice(0, 60)); } }
+  }
+  await pool.execute("UPDATE account_deletions SET status = 'done', done_at = NOW(), note = ? WHERE id = ?", [bad.join("; ").slice(0, 250) || null, r.id]);
+  console.log("account purged:", D.slice(0, 24), bad.length ? "with notes" : "clean");
+}
+async function accPurgeRun() {
+  try {
+    var rows = (await pool.query("SELECT id, user_id, did, space_id FROM account_deletions WHERE status = 'scheduled' AND purge_after <= NOW() ORDER BY id LIMIT 5"))[0] || [];
+    for (var i = 0; i < rows.length; i++) { try { await accPurgeOne(rows[i]); } catch (e) { console.error("account purge:", e.message); } }
+  } catch (e) { console.error("account purge run:", e.message); }
+}
+setTimeout(accPurgeRun, 90000); setInterval(accPurgeRun, 3600000);
 var MILAN_SEO = ["hindi-ai-chatbot", "chameleon-private-browser", "best-social-media-apps", "milan-guides", "privacy", "terms", "refund-policy", "cookie-policy", "security-policy", "disclaimer", "contact", "about", "milan-vs-instagram", "milan-vs-sharechat", "milan-vs-moj", "hi-social-media-se-paise-kaise-kamaye", "hi-bina-ads-wala-social-media", "hi-decentralized-social-media-kya-hai", "instagram-alternative", "decentralized-social-media", "private-social-media", "indian-social-media-app", "web5", "earn-money-with-content", "earn-money-without-followers", "set-your-own-price-for-content", "web5-data-ownership", "earn-money-from-reels", "earn-money-from-pdf-notes-files", "earn-money-from-writing", "small-creators-india-earn-online", "creator-economy-without-ads", "control-your-content-before-sharing", "ja-ad-free-sns", "ja-decentralized-sns", "ja-sns-side-income", "pt-rede-social-sem-anuncios", "pt-rede-social-descentralizada", "pt-renda-extra-redes-sociais", "de-soziales-netzwerk-ohne-werbung", "de-dezentrales-soziales-netzwerk", "de-nebeneinkommen-social-media", "es-red-social-sin-anuncios", "es-red-social-descentralizada", "es-ingresos-extra-redes-sociales", "fr-reseau-social-sans-publicite", "fr-reseau-social-decentralise", "fr-revenu-complementaire-reseaux-sociaux", "ar-ad-free-social-network", "ar-decentralized-social-network", "ar-extra-income-social-media", "vi-mang-xa-hoi-khong-quang-cao", "vi-mang-xa-hoi-phi-tap-trung", "vi-thu-nhap-them-mang-xa-hoi", "it-social-network-senza-pubblicita", "it-social-network-decentralizzato", "it-guadagnare-extra-social", "id-media-sosial-tanpa-iklan", "id-media-sosial-terdesentralisasi", "id-penghasilan-tambahan-media-sosial", "ru-socialnaya-set-bez-reklamy", "ru-decentralizovannaya-socialnaya-set", "ru-dopolnitelnyj-dohod-v-socsetyah", "zh-ad-free-social-network", "zh-decentralized-social-network", "zh-social-media-side-income", "ko-ad-free-social-network", "ko-decentralized-social-network", "ko-social-media-side-income"];
 app.get(MILAN_SEO.map(function (x) { return "/" + x; }), function (req, res) {
   res.set("Cache-Control", "public, max-age=600");
