@@ -6,6 +6,19 @@ var jwt = require("jsonwebtoken");
 var mysql = require("mysql2/promise");
 var crypto = require("crypto");
 var app = express();
+/* MILAN-SEO-CANON: one URL per page. /about/ and /seo/about.html both 301 to /about, so search engines never see duplicates */
+app.use(function (req, res, next) {
+  if (req.method !== "GET" && req.method !== "HEAD") return next();
+  var p = req.path, m = null;
+  if (p.length > 1 && p.charAt(p.length - 1) === "/") m = p.replace(/\/+$/, "");
+  else if (/^\/seo\/[a-z0-9-]+\.html$/i.test(p)) m = p.replace(/^\/seo\//, "/").replace(/\.html$/i, "");
+  if (!m) return next();
+  var slug = m.replace(/^\//, "");
+  var ok = (typeof MILAN_SEO !== "undefined" && MILAN_SEO.indexOf(slug) >= 0) || slug === "crypto" || /^crypto\/[a-z0-9-]+$/.test(slug);
+  if (!ok) return next();
+  var q = req.originalUrl.indexOf("?");
+  res.redirect(301, m + (q >= 0 ? req.originalUrl.slice(q) : ""));
+});
 /* MILAN-SUPERVISION: while a teen is supervised, the teen cannot change the daily limit or make the account public */
 var __svTeens = new Map();
 app.put(/^\/api\/settings(\/.*)?$/, express.json({ limit: "256kb" }), function (req, res, next) {

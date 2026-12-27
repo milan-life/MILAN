@@ -155,7 +155,7 @@ module.exports = function (app, ctx) {
   var APK = "https://github.com/milan-life/MILAN/releases/latest/download/milanlife.apk";
   function cpSlug(f) { return f[1].toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") + "-price"; }
   var CP_BY = {}; FEEDS.forEach(function (f) { CP_BY[cpSlug(f)] = f; });
-  app.locals.milanCryptoPaths = function () { return ["crypto"].concat(Object.keys(CP_BY).map(function (s) { return "crypto/" + s; })); };
+  app.locals.milanCryptoPaths = function () { return ["crypto"].concat(Object.keys(CP_BY).filter(function (s) { return live[CP_BY[s][0]]; }).map(function (s) { return "crypto/" + s; })); };
   function cpEsc(x) { return String(x).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
   function cpFmt(p) { var d = p >= 1 ? 2 : p >= 0.01 ? 4 : 6; return "$" + Number(p).toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d }); }
   function cpChg(s) { var l = live[s], r = ref[s]; return l && r && r.price ? (l.price - r.price) / r.price * 100 : null; }
