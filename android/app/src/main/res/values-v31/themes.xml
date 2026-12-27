@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- MILAN-SMOOTH: launch theme, so the very first frame is already MILAN's colour instead of a grey flash -->
+<resources>
+    <style name="Theme.Milan" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/milan_smooth_bg</item>
+        <item name="android:statusBarColor">@color/milan_smooth_bg</item>
+        <item name="android:navigationBarColor">@color/milan_smooth_bg</item>
+        <item name="android:windowDrawsSystemBarBackgrounds">true</item>
+        <item name="android:windowSplashScreenBackground">@color/milan_smooth_bg</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@mipmap/ic_launcher_foreground</item>
+        <item name="android:windowSplashScreenAnimationDuration">300</item>
+    </style>
+</resources>

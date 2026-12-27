@@ -148,10 +148,11 @@ fun MainScreen(onAuthFail: () -> Unit, onLogout: () -> Unit) {
         }
     }
     LaunchedEffect(Unit) { try { me = Api.me() } catch (e: AuthException) { onAuthFail() } catch (e: Exception) { } }
-    LaunchedEffect(Unit) { while (true) { try { unread = Api.unreadCount() } catch (e: Exception) { }; delay(30000) } }
-    LaunchedEffect(Unit) { refreshVerified() }
+    LaunchedEffect(Unit) { delay(1200); while (true) { try { unread = Api.unreadCount() } catch (e: Exception) { }; delay(30000) } }
+    LaunchedEffect(Unit) { delay(1800); refreshVerified() }
     val didCtx = androidx.compose.ui.platform.LocalContext.current
-    LaunchedEffect(Unit) { try { DidDevice.ensureEnrolled(didCtx) } catch (e: Exception) { } }
+    /* MILAN-SMOOTH: work that is not needed for the first screen waits until the first frames are drawn */
+    LaunchedEffect(Unit) { delay(2500); try { DidDevice.ensureEnrolled(didCtx) } catch (e: Exception) { } }
     LaunchedEffect(Unit) { try { SpView.load() } catch (e: Exception) { } }
     SpTimeGuard()
     LaunchedEffect(StorageNav.open.value) { if (StorageNav.open.value) drawer.close() }
