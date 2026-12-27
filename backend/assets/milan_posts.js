@@ -944,26 +944,144 @@ module.exports = function (app, pool, dwnSpaceDir, path, fs, checkQuota) {
     }
     return out.slice(0, 4);
   }
+  /* MILAN-CS2: Chameleon Search with a deeper index (MILAN pages, public posts from decentralized web nodes, public profiles, news and Wikipedia),
+     BM25 ranking with highlighted snippets, tabs, live suggestions and source cards. Private and connections-only profiles are never indexed. */
+  var CS2 = { pages: null, pagesAt: 0, people: null, names: {}, peopleAt: 0 };
+  var CS2_TABS = [["all", "All"], ["pages", "MILAN"], ["people", "People"], ["posts", "Posts"], ["news", "News"]];
+  var CS2_CHIPS = ["web5", "private browser", "decentralized web node", "hindi ai chatbot", "bitcoin price today", "best social media apps", "MILAN app", "digital identity DID"];
+  var CS2_CSS = '.cx-wrap{max-width:820px;margin:0 auto;padding:18px 16px 40px}.cx-hero{text-align:center;padding:8vh 0 3vh}.cx-logo{font-size:clamp(34px,8vw,58px);font-weight:900;letter-spacing:-.02em;line-height:1.05}.cx-tagl{color:#9AA3BF;font-size:15px;margin-top:10px}'
+    + '.cx-form{position:relative;margin:22px auto 0;max-width:680px}.cx-box{display:flex;align-items:center;gap:10px;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.12);border-radius:999px;padding:6px 6px 6px 18px;box-shadow:0 10px 40px rgba(124,58,237,.18);transition:border-color .2s,box-shadow .2s}'
+    + '.cx-box:focus-within{border-color:#8B5CF6;box-shadow:0 10px 50px rgba(139,92,246,.35)}.cx-box svg{flex:none;opacity:.8}.cx-in{flex:1;min-width:0;background:none;border:0;outline:0;color:#fff;font:inherit;font-size:17px;padding:10px 0}'
+    + '.cx-go{flex:none;width:44px;height:44px;border-radius:50%;border:0;background:linear-gradient(135deg,#8B5CF6,#22D3EE);color:#fff;font-size:20px;cursor:pointer}'
+    + '.cx-sug{display:none;position:absolute;left:12px;right:12px;top:calc(100% + 6px);background:#12152A;border:1px solid rgba(255,255,255,.12);border-radius:16px;overflow:hidden;z-index:5;box-shadow:0 20px 50px rgba(0,0,0,.5);text-align:left}'
+    + '.cx-si{display:block;width:100%;text-align:left;background:none;border:0;color:#E8EAF2;font:inherit;font-size:15px;padding:11px 18px;cursor:pointer}.cx-si:hover{background:rgba(139,92,246,.18)}'
+    + '.cx-stats{color:#8A93AE;font-size:12.5px;margin-top:16px;text-align:center}.cx-stats b{color:#C4B5FD}.cx-chips{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin-top:18px}'
+    + '.cx-chip{display:inline-block;color:#E8EAF2;text-decoration:none;font-size:13px;padding:7px 14px;border-radius:999px;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.1);margin-top:2px}.cx-chip:hover{border-color:#8B5CF6}'
+    + '.cx-tabs{display:flex;gap:4px;overflow-x:auto;margin:16px 0 6px;scrollbar-width:none;border-bottom:1px solid rgba(255,255,255,.08)}.cx-tabs::-webkit-scrollbar{display:none}'
+    + '.cx-tab{color:#9AA3BF;text-decoration:none;font-size:14px;padding:10px 12px;border-bottom:2px solid transparent;white-space:nowrap}.cx-tab.on{color:#fff;border-bottom-color:#8B5CF6}'
+    + '.cx-tab i{font-style:normal;font-size:11px;margin-left:6px;padding:1px 7px;border-radius:999px;background:rgba(255,255,255,.08)}.cx-meta{color:#8A93AE;font-size:12.5px;margin:10px 0 4px}'
+    + '.cx-sec{margin-top:22px}.cx-h{font-size:12px;letter-spacing:.12em;text-transform:uppercase;color:#A78BFA;margin-bottom:8px;font-weight:700}'
+    + '.cx-res{display:block;text-decoration:none;color:inherit;padding:14px 16px;border-radius:16px;background:rgba(255,255,255,.035);border:1px solid rgba(255,255,255,.07);margin-bottom:10px;transition:transform .15s,border-color .15s,background .15s;animation:cxIn .35s both}'
+    + 'a.cx-res:hover{transform:translateY(-2px);border-color:rgba(139,92,246,.6);background:rgba(139,92,246,.08)}.cx-src{display:flex;align-items:center;gap:8px;color:#8A93AE;font-size:12.5px;flex-wrap:wrap}'
+    + '.cx-fav{display:inline-grid;place-items:center;width:22px;height:22px;border-radius:7px;background:linear-gradient(135deg,#8B5CF6,#22D3EE);color:#fff;font-style:normal;font-size:11px;font-weight:800;flex:none}'
+    + '.cx-dwn{background:linear-gradient(135deg,#10B981,#22D3EE)}.cx-news{background:linear-gradient(135deg,#F59E0B,#EF4444)}'
+    + '.cx-t{display:block;color:#fff;font-size:17px;font-weight:650;margin-top:6px;line-height:1.35}.cx-d{display:block;color:#B9C0D6;font-size:14px;margin-top:4px;line-height:1.55}'
+    + '.cx-d mark{background:rgba(139,92,246,.35);color:#fff;border-radius:4px;padding:0 2px}.cx-person{display:flex;gap:12px;align-items:flex-start}'
+    + '.cx-av{display:grid;place-items:center;width:44px;height:44px;border-radius:50%;background:linear-gradient(135deg,#8B5CF6,#EC4899);color:#fff;font-style:normal;font-weight:800;font-size:18px;flex:none}'
+    + '.cx-hint{display:block;color:#6B7390;font-size:12px;margin-top:6px}.cx-ans{background:linear-gradient(180deg,rgba(139,92,246,.12),rgba(34,211,238,.05));border-color:rgba(139,92,246,.35)}'
+    + '.cx-empty{color:#9AA3BF;padding:18px 4px}.cx-web{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}'
+    + '@keyframes cxIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}@media (prefers-reduced-motion:reduce){.cx-res{animation:none;transition:none}}';
+  var CS2_JS = "(function(){var i=document.getElementById('cxq'),s=document.getElementById('cxs');if(!i||!s)return;var tm=0;function hide(){s.innerHTML='';s.style.display='none'}"
+    + "i.addEventListener('input',function(){clearTimeout(tm);var v=i.value.trim();if(v.length<2){hide();return}tm=setTimeout(function(){fetch('/search/suggest?q='+encodeURIComponent(v)).then(function(r){return r.json()}).then(function(a){if(!a||!a.length){hide();return}"
+    + "s.innerHTML=a.map(function(x){var e=document.createElement('span');e.textContent=x;return '<button type=\"button\" class=\"cx-si\">'+e.innerHTML+'</button>'}).join('');s.style.display='block'}).catch(hide)},150)});"
+    + "s.addEventListener('click',function(e){var b=e.target.closest('.cx-si');if(!b)return;i.value=b.textContent;hide();i.form.submit()});"
+    + "document.addEventListener('click',function(e){if(!e.target.closest('.cx-form'))hide()});i.addEventListener('keydown',function(e){if(e.key==='Escape')hide()})})();";
+  function cs2Text(h) { return String(h || "").replace(/<script[\s\S]*?<\/script>/gi, " ").replace(/<style[\s\S]*?<\/style>/gi, " ").replace(/<[^>]+>/g, " ").replace(/&nbsp;/g, " ").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&").replace(/\s+/g, " ").trim(); }
+  function cs2Url(u) { u = String(u || ""); return /^https?:\/\/[^\s"<>]+$/i.test(u) ? u : ""; }
+  function cs2Pages() {
+    if (CS2.pages && Date.now() - CS2.pagesAt < 600000) return CS2.pages;
+    var fs = require("fs"), dir = path.join(__dirname, "../../frontend/seo"), out = [], list = null;
+    try { list = app.locals.milanSeoList ? app.locals.milanSeoList() : null; } catch (e) { list = null; }
+    try {
+      fs.readdirSync(dir).filter(function (f) { return /^[a-z0-9-]+\.html$/.test(f); }).forEach(function (f) {
+        var slug = f.replace(/\.html$/, ""); if (list && list.indexOf(slug) < 0) return;
+        try {
+          var h = fs.readFileSync(path.join(dir, f), "utf8");
+          var title = cs2Text((h.match(/<title[^>]*>([\s\S]*?)<\/title>/i) || [])[1] || slug).replace(/\s*\|\s*MILAN\s*$/i, "");
+          var desc = cs2Text((h.match(/<meta\s+name=["']description["']\s+content=["']([^"']*)["']/i) || h.match(/<meta\s+content=["']([^"']*)["']\s+name=["']description["']/i) || [])[1] || "");
+          var body = cs2Text((h.match(/<main[\s\S]*?<\/main>/i) || [h])[0]).slice(0, 20000);
+          out.push({ kind: "page", url: "https://milanlife.in/" + slug, slug: slug, title: title, desc: desc, body: body, text: (title + " ").repeat(3) + (desc + " ").repeat(2) + body });
+        } catch (e) { }
+      });
+    } catch (e) { console.error("cs pages:", e.message); }
+    CS2.pages = out; CS2.pagesAt = Date.now(); return out;
+  }
+  async function cs2People() {
+    if (CS2.people && Date.now() - CS2.peopleAt < 120000) return CS2.people;
+    var rows = []; try { rows = app.locals.milanPeopleIndex ? await app.locals.milanPeopleIndex() : []; } catch (e) { rows = []; }
+    var names = {}; rows.forEach(function (r) { if (r && r.did) names[r.did] = r.name || r.username || ""; }); CS2.names = names;
+    var vis = null; try { vis = app.locals.milanVisibilityOf ? await app.locals.milanVisibilityOf(rows.map(function (r) { return r.did; })) : null; } catch (e) { vis = null; }
+    var out = !vis ? [] : rows.filter(function (r) { return r && r.did && (vis[r.did] || "public") === "public"; }).map(function (r) {
+      var nm = String(r.name || ""), un = String(r.username || ""), bio = String(r.bio || ""), cat = String(r.cat || "");
+      return { kind: "person", did: r.did, name: nm, username: un, bio: bio, cat: cat, text: (nm + " " + un + " ").repeat(3) + cat + " " + bio };
+    });
+    CS2.people = out; CS2.peopleAt = Date.now(); return out;
+  }
+  function cs2Form(q, tab) {
+    return '<form action="/search" method="get" class="cx-form" role="search" autocomplete="off">' + (tab && tab !== "all" ? '<input type="hidden" name="t" value="' + csEsc(tab) + '">' : '')
+      + '<div class="cx-box"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#C4B5FD" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>'
+      + '<input class="cx-in" id="cxq" name="q" value="' + csEsc(q) + '" placeholder="Search MILAN, people and the web" aria-label="Search" enterkeyhint="search"' + (q ? '' : ' autofocus') + '>'
+      + '<button class="cx-go" aria-label="Search">&rarr;</button></div><div class="cx-sug" id="cxs" role="listbox"></div></form>';
+  }
+  function cs2D(i) { return ' style="animation-delay:' + Math.min(i, 12) * 40 + 'ms"'; }
+  function cs2PageR(x, toks, i) { var d = x.d; return '<a class="cx-res" href="' + csEsc(d.url) + '"' + cs2D(i) + '><span class="cx-src"><i class="cx-fav">M</i>milanlife.in &rsaquo; ' + csEsc(d.slug) + '</span><span class="cx-t">' + csEsc(d.title) + '</span><span class="cx-d">' + csSnip(d.body || d.desc, toks, 220) + '</span></a>'; }
+  function cs2PersonR(x, toks, i) {
+    var d = x.d, nm = d.name || d.username || "MILAN member";
+    return '<div class="cx-res cx-person"' + cs2D(i) + '><i class="cx-av">' + csEsc(Array.from(nm)[0].toUpperCase()) + '</i><div><span class="cx-t" style="margin-top:0">' + csEsc(nm) + '</span><span class="cx-src">' + (d.username ? '@' + csEsc(d.username) : 'MILAN member') + (d.cat ? ' &middot; ' + csEsc(d.cat) : '') + '</span>'
+      + (d.bio ? '<span class="cx-d">' + csSnip(d.bio, toks, 160) + '</span>' : '') + '<span class="cx-hint">Open MILAN, go to People and search this name to follow.</span></div></div>';
+  }
+  function cs2PostR(x, toks, i) { var d = x.d; return '<div class="cx-res"' + cs2D(i) + '><span class="cx-src"><i class="cx-fav cx-dwn">D</i>' + csEsc(CS2.names[d.did] || "MILAN member") + (d.at ? ' &middot; ' + csDay(d.at) : '') + ' &middot; decentralized web node</span><span class="cx-d">' + csSnip(d.text, toks, 260) + '</span></div>'; }
+  function cs2NewsR(x, toks, i) {
+    var d = x.d || {}, u = cs2Url(d.url || d.link), t = String(d.title || ""), src = String(d.source || d.kind || ""), at = d.at || d.published || 0, body = d.text || d.summary || "";
+    var inner = '<span class="cx-src"><i class="cx-fav cx-news">N</i>' + csEsc(src || (u ? u.replace(/^https?:\/\/(www\.)?/, "").split("/")[0] : "News")) + (at ? ' &middot; ' + csDay(at) : '') + '</span>' + (t ? '<span class="cx-t">' + csEsc(t) + '</span>' : '') + (body ? '<span class="cx-d">' + csSnip(body, toks, 200) + '</span>' : '');
+    return u ? '<a class="cx-res" href="' + csEsc(u) + '"' + cs2D(i) + '>' + inner + '</a>' : '<div class="cx-res"' + cs2D(i) + '>' + inner + '</div>';
+  }
+  function cs2SiteR(d, i) {
+    d = d || {}; var u = cs2Url(d.url || d.href || (d.host ? "https://" + d.host : "") || (d.domain ? "https://" + d.domain : "")); if (!u) return "";
+    var host = u.replace(/^https?:\/\/(www\.)?/, "").split("/")[0];
+    return '<a class="cx-res" href="' + csEsc(u) + '"' + cs2D(i) + '><span class="cx-src"><i class="cx-fav" style="background:linear-gradient(135deg,#3B82F6,#22D3EE)">' + csEsc(host.charAt(0).toUpperCase()) + '</i>' + csEsc(host) + '</span><span class="cx-t">' + csEsc(d.title || d.name || host) + '</span></a>';
+  }
+  app.get("/search/suggest", function (req, res) {
+    res.set({ "Cache-Control": "no-store, private", "X-Robots-Tag": "noindex, nofollow" });
+    var q = String(req.query.q || "").toLowerCase().replace(/\s+/g, " ").trim().slice(0, 60); if (q.length < 2) return res.json([]);
+    var seen = {}, out = [];
+    try { cs2Pages().forEach(function (pg) { var l = pg.title.toLowerCase(); if ((l.indexOf(q) === 0 || l.indexOf(" " + q) > -1) && !seen[l]) { seen[l] = 1; out.push(pg.title); } }); } catch (e) { }
+    try { Object.keys(CS_SITES || {}).forEach(function (k) { if (k.indexOf(q) === 0 && !seen[k]) { seen[k] = 1; out.push(k); } }); } catch (e) { }
+    CS2_CHIPS.forEach(function (c) { var l = c.toLowerCase(); if (l.indexOf(q) === 0 && !seen[l]) { seen[l] = 1; out.push(c); } });
+    res.json(out.slice(0, 8));
+  });
   app.get("/search", async function (req, res) {
     res.set({ "Cache-Control": "no-store, private", "X-Robots-Tag": "noindex, nofollow" });
     var ip = String(req.headers["cf-connecting-ip"] || String(req.headers["x-forwarded-for"] || "").split(",")[0] || req.ip || "").trim();
     csHits[ip] = (csHits[ip] || 0) + 1; if (csHits[ip] > 40) return res.status(429).type("text/plain").send("Too many searches. Please wait a minute.");
     var q = String(req.query.q || "").replace(/\s+/g, " ").trim().slice(0, 200), t0 = Date.now();
-    var form = '<form action="/search" method="get" class="cs-form" role="search"><input class="cs-in" name="q" value="' + csEsc(q) + '" placeholder="Search MILAN and the web" autocomplete="off" aria-label="Search"><button class="btn primary" type="submit">Search</button></form>';
-    var head = '<div class="wrap"><section class="hero" style="min-height:auto;padding-bottom:6px"><div class="r" style="max-width:780px"><span class="tag"><i></i>Chameleon Search</span>';
+    var tab = String(req.query.t || "all"); if (!CS2_TABS.some(function (x) { return x[0] === tab; })) tab = "all";
     try {
-      if (!q) { var lt = await csLatest(); return res.type("html").send(csPage("Chameleon Search", head + '<h1><span class="w">Chameleon</span> <span class="w grad">Search.</span></h1>' + form + '<p class="lead">Search the public posts in every MILAN member\'s decentralized web node, MILAN\'s own news and knowledge index, and Wikipedia.</p></div></section>' + (lt.length ? '<section class="sec"><div class="ms-sec"><div class="ms-card r"><h2>Latest news</h2><ul class="cs-list">' + lt.map(function (d) { return '<li><a href="' + csEsc(d.url) + '" rel="noopener"><b>' + csEsc(d.title || d.url) + '</b></a><div class="m">' + csEsc(d.source) + (d.at ? ' &middot; ' + csDay(d.at) : '') + '</div></li>'; }).join("") + '</ul></div></div></section>' : '') + '</div>')); }
+      var corp = await csCorpus(), pages = cs2Pages(), people = await cs2People();
+      var stats = '<p class="cx-stats">Index: <b>' + pages.length + '</b> MILAN pages &middot; <b>' + corp.docs.length + '</b> public posts from <b>' + corp.dwns + '</b> decentralized web nodes &middot; <b>' + people.length + '</b> public profiles</p>';
+      var tail = '<style>' + CS2_CSS + '</style><script>' + CS2_JS + '</script>';
+      if (!q) {
+        var lt = []; try { lt = (await csLatest()) || []; } catch (e) { lt = []; }
+        var h0 = '<div class="cx-wrap"><section class="cx-hero"><div class="cx-logo"><span class="w">Chameleon</span> <span class="grad">Search</span></div><p class="cx-tagl">One search across MILAN pages, public posts in decentralized web nodes, people and the news.</p>' + cs2Form("", "all") + stats
+          + '<div class="cx-chips">' + CS2_CHIPS.map(function (c) { return '<a class="cx-chip" href="/search?q=' + encodeURIComponent(c) + '">' + csEsc(c) + '</a>'; }).join("") + '</div></section>';
+        if (lt.length) h0 += '<div class="cx-sec"><div class="cx-h">Latest news</div>' + lt.slice(0, 6).map(function (d, i) { return cs2NewsR({ d: d }, [], i); }).join("") + '</div>';
+        return res.type("html").send(csPage("Chameleon Search", h0 + '</div>' + tail));
+      }
       var toks = csTok(q).filter(function (x, i, a) { return a.indexOf(x) === i && ["amp", "quot", "lt", "gt", "mark", "39"].indexOf(x) < 0; }).slice(0, 12);
-      var got = await Promise.all([csCorpus(), csNews(toks), csWiki(q)]);
-      var corp = got[0], posts = csRank(corp.docs, toks).slice(0, 10), news = csRank(got[1], toks).slice(0, 8), w = got[2], ms = Date.now() - t0;
-      var html = head + '<h1 style="font-size:clamp(26px,5vw,40px)"><span class="w grad">' + csEsc(q) + '</span></h1>' + form
-        + '<p class="lead" style="font-size:14px">Searched ' + corp.dwns + ' decentralized web nodes (' + corp.docs.length + ' public posts) and MILAN\'s knowledge index in ' + ms + ' ms.</p></div></section><section class="sec"><div class="ms-sec">';
-      var sites = csSites(q, w, toks); if (sites.length) html += '<div class="ms-card r"><h2>Websites</h2><ul class="cs-list">' + sites.map(function (d) { return '<li><a href="https://' + csEsc(d) + '"><b>' + csEsc(d) + '</b></a><div class="m">https://' + csEsc(d) + '</div></li>'; }).join("") + '</ul></div>';
-      if (w && w.lead) html += '<div class="ms-card r cs-ans"><h2>' + csEsc(w.title || q) + '</h2><p>' + csSnip(w.lead, toks, 700) + '</p>' + (w.url ? '<p style="opacity:.7;font-size:13px">From Wikipedia &middot; <a href="' + csEsc(w.url) + '" rel="noopener">Read more</a></p>' : '') + '</div>';
-      html += '<div class="ms-card r" style="margin-top:16px"><h2>From MILAN members (decentralized web nodes)</h2>' + (posts.length ? '<ul class="cs-list">' + posts.map(function (x) { var d = x.d; return '<li><div>' + csSnip(d.text, toks) + '</div><div class="m">MILAN member &middot; ' + csEsc(String(d.did).slice(0, 20)) + '&hellip;' + (d.at ? ' &middot; ' + csDay(d.at) : '') + '</div></li>'; }).join("") + '</ul>' : '<p>No public post in any MILAN node mentions this yet.</p>') + '</div>';
-      html += '<div class="ms-card r" style="margin-top:16px"><h2>News and knowledge</h2>' + (news.length ? '<ul class="cs-list">' + news.map(function (x) { var d = x.d; return '<li><a href="' + csEsc(d.url) + '" rel="noopener"><b>' + csEsc(d.title || d.url) + '</b></a><div>' + csSnip(d.text, toks) + '</div><div class="m">' + csEsc(d.source) + (d.at ? ' &middot; ' + csDay(d.at) : '') + '</div></li>'; }).join("") + '</ul>' : '<p>Nothing in MILAN\'s knowledge index matches this yet.</p>') + '</div>';
-      html += '<div class="ms-card r" style="margin-top:16px"><h2>Search the wider web</h2><p>Not finding it here? <a href="https://search.brave.com/search?q=' + encodeURIComponent(q) + '" rel="noopener">Search the web with Brave Search</a>, a private search engine with its own index.</p></div></div></section></div>';
-      res.type("html").send(csPage(q + " - Chameleon Search", html));
+      var got = await Promise.all([csNews(toks), csWiki(q)]);
+      var rPg = csRank(pages, toks), rPe = csRank(people, toks), rPo = csRank(corp.docs, toks), rN = csRank(got[0] || [], toks), w = got[1];
+      var sites = []; try { sites = csSites(q, w, toks) || []; } catch (e) { sites = []; }
+      var cnt = { all: rPg.length + rPe.length + rPo.length + rN.length + sites.length, pages: rPg.length, people: rPe.length, posts: rPo.length, news: rN.length };
+      var ms = Date.now() - t0;
+      var h = '<div class="cx-wrap">' + cs2Form(q, tab)
+        + '<nav class="cx-tabs">' + CS2_TABS.map(function (x) { return '<a class="cx-tab' + (x[0] === tab ? ' on' : '') + '" href="/search?q=' + encodeURIComponent(q) + (x[0] === "all" ? "" : "&t=" + x[0]) + '">' + x[1] + '<i>' + cnt[x[0]] + '</i></a>'; }).join("") + '</nav>'
+        + '<p class="cx-meta">About ' + cnt[tab] + ' results &middot; ' + (ms / 1000).toFixed(2) + ' s &middot; searched ' + corp.dwns + ' decentralized web nodes</p>';
+      var sec = function (title, arr, fn, n, more) {
+        if (!arr.length) return "";
+        return '<div class="cx-sec"><div class="cx-h">' + title + '</div>' + arr.slice(0, n).map(function (x, i) { return fn(x, toks, i); }).join("") + (more && arr.length > n ? '<a class="cx-chip" href="/search?q=' + encodeURIComponent(q) + '&t=' + more + '">See all ' + arr.length + '</a>' : '') + '</div>';
+      };
+      if (tab === "all") {
+        if (sites.length) h += '<div class="cx-sec"><div class="cx-h">Websites</div>' + sites.slice(0, 3).map(function (d, i) { return cs2SiteR(d, i); }).join("") + '</div>';
+        if (w && w.lead) h += '<div class="cx-sec"><div class="cx-res cx-ans"><span class="cx-src"><i class="cx-fav" style="background:linear-gradient(135deg,#64748B,#94A3B8)">W</i>Wikipedia</span><span class="cx-t">' + csEsc(w.title || q) + '</span><span class="cx-d">' + csSnip(w.lead, toks, 600) + '</span>' + (cs2Url(w.url) ? '<a class="cx-chip" style="margin-top:10px" href="' + csEsc(w.url) + '">Read on Wikipedia</a>' : '') + '</div></div>';
+        h += sec("From MILAN", rPg, cs2PageR, 3, "pages") + sec("People", rPe, cs2PersonR, 3, "people") + sec("Posts from decentralized web nodes", rPo, cs2PostR, 4, "posts") + sec("News and knowledge", rN, cs2NewsR, 5, "news");
+      } else if (tab === "pages") h += sec("From MILAN", rPg, cs2PageR, 25, "");
+      else if (tab === "people") h += sec("People", rPe, cs2PersonR, 25, "");
+      else if (tab === "posts") h += sec("Posts from decentralized web nodes", rPo, cs2PostR, 25, "");
+      else h += sec("News and knowledge", rN, cs2NewsR, 20, "");
+      if (!cnt[tab] && !(tab === "all" && w && w.lead)) h += '<p class="cx-empty">Nothing in Chameleon&#39;s index matches yet. Try other words, or search the wider web below.</p>';
+      h += '<div class="cx-sec"><div class="cx-h">Search the wider web</div><div class="cx-web"><a class="cx-chip" href="https://search.brave.com/search?q=' + encodeURIComponent(q) + '">Brave Search</a><a class="cx-chip" href="https://duckduckgo.com/?q=' + encodeURIComponent(q) + '">DuckDuckGo</a></div></div>';
+      h += stats + '</div>' + tail;
+      res.type("html").send(csPage(q + " - Chameleon Search", h));
     } catch (e) { console.error("chameleon search:", e.message); res.status(500).type("text/plain").send("Search failed. Please try again."); }
   });
 
