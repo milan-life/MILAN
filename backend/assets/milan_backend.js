@@ -2313,6 +2313,23 @@ require("./milan_settings.js")(app, pool, jwt, JWT_SECRET, bcrypt);
 try { require("./milan_follow.js")(app, pool, spMe, typeof cnList === "function" ? cnList : null, typeof pushNotify === "function" ? pushNotify : null); } catch (e) { console.error("MILAN follow disabled:", e && e.message); }
 require("./milan_rag.js")(app); require("./milan_city.js")(app);
 app.all(/^\/api\//, function (req, res) { res.status(404).json({ error: "Not found" }); });
+/* MILAN-HOME-LIVE: the home page links only crypto pages whose live price is answering, so no visitor or crawler lands on a paused coin page */
+var __homeCache = { m: 0, src: "", key: "", out: "" };
+app.get("/", function (req, res, next) {
+  try {
+    var f = path.join(__dirname, "../../frontend/index.html"), st = fs.statSync(f);
+    if (st.mtimeMs !== __homeCache.m) __homeCache = { m: st.mtimeMs, src: fs.readFileSync(f, "utf8"), key: "", out: "" };
+    var live = req.app.locals.milanCryptoPaths ? req.app.locals.milanCryptoPaths() : [];
+    if (live.length < 3) return next();
+    var key = live.join(",");
+    if (key !== __homeCache.key) {
+      var on = {}; live.forEach(function (x) { on["/" + x] = 1; });
+      __homeCache.out = __homeCache.src.replace(/<li><a href="(\/crypto\/[a-z0-9-]+)">[^<]*<\/a><\/li>/g, function (m, h) { return on[h] ? m : ""; });
+      __homeCache.key = key;
+    }
+    res.set("Cache-Control", "public, max-age=0"); res.type("html").send(__homeCache.out);
+  } catch (e) { next(); }
+});
 app.get("*", (req, res) => {
   var f = path.join(__dirname, "../../frontend", req.path === "/" ? "index.html" : req.path);
   if (!fs.existsSync(f) && fs.existsSync(f + ".html")) f = f + ".html";
