@@ -339,9 +339,19 @@ fun ChameleonScreen(onClose: () -> Unit) {
         val idx = tabs.indexOf(t)
         tabs.remove(t)
         if (t.incognito && tabs.none { it.incognito }) chamWipePrivate()
-        if (tabs.isEmpty()) tabs.add(ChamTab(seq[0]++, false, CS_HOME))
+        /* MILAN-CHAM-CLOSE: like Chrome, closing the last tab closes Chameleon and returns to MILAN Home */
+        if (tabs.isEmpty()) { val f = ChamTab(seq[0]++, false, CS_HOME); tabs.add(f); activeId = f.id; showTabs = false; findOpen = false; input = ""; persist(); onClose(); return }
         if (activeId == t.id) activeId = tabs[(idx - 1).coerceIn(0, tabs.size - 1)].id
         persist()
+    }
+    fun closeAllTabs() {
+        tabs.forEach { t -> t.web?.let { w -> (w.parent as? ViewGroup)?.removeView(w); w.stopLoading(); w.destroy() }; t.web = null }
+        val hadPrivate = tabs.any { it.incognito }
+        tabs.clear(); if (hadPrivate) chamWipePrivate()
+        val f = ChamTab(seq[0]++, false, CS_HOME); tabs.add(f); activeId = f.id
+        showTabs = false; findOpen = false; menu = false; input = ""
+        persist()
+        onClose()
     }
     fun desktopToggle() {
         val t = active; t.desktop = !t.desktop
@@ -493,7 +503,7 @@ fun ChameleonScreen(onClose: () -> Unit) {
                 IconButton(onClick = { newTab(false) }) { Icon(Icons.Rounded.Add, contentDescription = "New tab", tint = MT.fg) }
             }
         }
-        if (showTabs) TabSwitcher(tabs, activeId, onPick = { t -> activeId = t.id; showTabs = false; findOpen = false }, onCloseTab = { t -> closeTab(t) }, onNew = { inc -> newTab(inc) }, onCloseAll = { tabs.toList().forEach { t -> closeTab(t) } }, onDone = { showTabs = false })
+        if (showTabs) TabSwitcher(tabs, activeId, onPick = { t -> activeId = t.id; showTabs = false; findOpen = false }, onCloseTab = { t -> closeTab(t) }, onNew = { inc -> newTab(inc) }, onCloseAll = { closeAllTabs() }, onDone = { showTabs = false })
         if (showSettings) ChamSettings(cfg, tabs, onClose = { showSettings = false; if (setEng.isNotEmpty() && cfg.engine != setEng) open(chamHomeOf(cfg.engine)) }, onHistory = { showSettings = false; showHist = true })
         if (showHist) ChamHistory(onOpen = { u -> showHist = false; open(u) }, onClose = { showHist = false })
         if (readerOn) ChamReader(readerTitle, readerBody, speaking, onListen = { if (speaking) stopSpeak() else speak(readerBody) }, onClose = { readerOn = false })
@@ -512,6 +522,7 @@ fun ChameleonScreen(onClose: () -> Unit) {
                 "reload" -> { active.web?.reload() }
                 "new" -> { newTab(false) }
                 "private" -> { newTab(true) }
+                "closeall" -> { closeAllTabs() }
                 "history" -> { showHist = true }
                 "clear" -> { confirmClear = true }
                 "downloads" -> { try { ctx.startActivity(Intent(DownloadManager.ACTION_VIEW_DOWNLOADS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (e: Exception) { Toast.makeText(ctx, "Downloads could not be opened.", Toast.LENGTH_SHORT).show() } }
@@ -793,7 +804,7 @@ private fun ChamMenuPopup(visible: Boolean, onHome: Boolean, canBack: Boolean, c
     BackHandler(enabled = visible) { onDismiss() }
     val groups = listOf(
         listOf(ChamRow("new", "New tab", Icons.Rounded.AddBox, false), ChamRow("private", "New private tab", Icons.Rounded.VisibilityOff, false)),
-        listOf(ChamRow("history", "History", Icons.Rounded.History, false), ChamRow("clear", "Delete browsing data", Icons.Rounded.DeleteOutline, false), ChamRow("site", "Site controls", Icons.Rounded.Tune, true)),
+        listOf(ChamRow("closeall", "Close all tabs", Icons.Rounded.ClearAll, false), ChamRow("history", "History", Icons.Rounded.History, false), ChamRow("clear", "Delete browsing data", Icons.Rounded.DeleteOutline, false), ChamRow("site", "Site controls", Icons.Rounded.Tune, true)),
         listOf(ChamRow("downloads", "Downloads", Icons.Rounded.Download, false), ChamRow("bookmarks", "Bookmarks", Icons.Rounded.Star, false), ChamRow("tabs", "Recent tabs", Icons.Rounded.Devices, false)),
         listOf(ChamRow("share", "Share…", Icons.Rounded.Share, true), ChamRow("find", "Find in page", Icons.Rounded.FindInPage, true), ChamRow("translate", "Translate…", Icons.Rounded.Translate, true),
             ChamRow("listen", "Listen to this page", Icons.Rounded.PlayCircleOutline, true), ChamRow("reader", "Show Reading mode", Icons.Rounded.MenuBook, true),
