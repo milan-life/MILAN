@@ -267,12 +267,29 @@ private fun PrivacySettings(onAuthFail: () -> Unit) {
     LaunchedEffect(Unit) {
         vals = try {
             val p = Api.settingsRaw().optJSONObject("privacy") ?: JSONObject()
-            keys.associate { (k, _) -> k to p.optBoolean(k, k != "searchableByEmail") }
+            keys.associate { (k, _) -> k to p.optBoolean(k, k != "searchableByEmail") } + ("profileLocked" to p.optBoolean("profileLocked", false))
         } catch (e: AuthException) { onAuthFail(); emptyMap() } catch (e: Exception) { msg = niceErr(e, "Could not load privacy settings."); emptyMap() }
     }
     val v = vals
     if (v == null) { Busy(); return }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
+        /* MILAN-LOCK-PROFILE: lock or unlock the profile with one switch */
+        val lk = v["profileLocked"] == true
+        Row(Modifier.fillMaxWidth().padding(bottom = 14.dp).clip(RoundedCornerShape(16.dp)).background(if (lk) MT.c(0x2622C55E) else MT.c(0x14FFFFFF)).padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(if (lk) "\uD83D\uDD12" else "\uD83D\uDD13", fontSize = 24.sp)
+            Column(Modifier.weight(1f).padding(start = 12.dp, end = 8.dp)) {
+                Text(if (lk) "Profile locked" else "Lock profile", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                Text(if (lk) "Only your friends can see your posts, reels, highlights, bio and links." else "Turn on so only your friends can see your posts, reels, highlights, bio and links.", color = MT.c(0x99FFFFFF), fontSize = 12.sp, modifier = Modifier.padding(top = 2.dp))
+            }
+            Switch(checked = lk, colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = Ok), onCheckedChange = { nv ->
+                val before = vals ?: emptyMap()
+                vals = before + ("profileLocked" to nv)
+                scope.launch {
+                    try { Api.savePrivacy(JSONObject().put("profileLocked", nv)); msg = if (nv) "Your profile is locked." else "Your profile is unlocked." }
+                    catch (e: AuthException) { onAuthFail() } catch (e: Exception) { vals = before; msg = niceErr(e, "Could not save.") }
+                }
+            })
+        }
         keys.forEach { (k, label) ->
             ProtectIpRow()
             ToggleRow(label, v[k] == true) { nv ->
@@ -284,7 +301,7 @@ private fun PrivacySettings(onAuthFail: () -> Unit) {
                 }
             }
         }
-        if (msg.isNotEmpty()) Text(msg, color = if (msg == "Saved.") Ok else Bad, modifier = Modifier.padding(top = 10.dp))
+        if (msg.isNotEmpty()) Text(msg, color = if (msg == "Saved." || msg.startsWith("Your profile is")) Ok else Bad, modifier = Modifier.padding(top = 10.dp))
     }
 }
 

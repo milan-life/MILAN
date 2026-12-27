@@ -1657,7 +1657,7 @@ app.get("/api/profile/ext", async function (req, res) {
 app.get("/api/profile/ext/:did", async function (req, res) {
   var me = await spMe(req); if (!me) return res.status(401).json({ error: "Please sign in again." });
   var did = String(req.params.did || ""); if (!SP_DID.test(did)) return res.status(400).json({ error: "Invalid DID" });
-  try { res.set("Cache-Control", "no-store"); res.json(pxOut(await pxGet(did), did === me.did)); } catch (e) { console.error("profile ext:", e.message); res.status(500).json({ error: "Could not load the profile." }); }
+  try { res.set("Cache-Control", "no-store"); /* MILAN-LOCK-PROFILE: a locked profile shows only its username to people who are not friends */ var po = pxOut(await pxGet(did), did === me.did); if (did !== me.did && app.locals.milanLockedOf && (await app.locals.milanLockedOf(did)) && !(await chIsFriend(me.did, did))) po = { username: po.username || "", locked: true }; res.json(po); } catch (e) { console.error("profile ext:", e.message); res.status(500).json({ error: "Could not load the profile." }); }
 });
 app.get("/api/username/check", async function (req, res) {
   var me = await spMe(req); if (!me) return res.status(401).json({ error: "Please sign in again." });

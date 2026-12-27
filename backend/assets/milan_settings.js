@@ -42,7 +42,7 @@ module.exports = function (app, pool, jwt, JWT_SECRET, bcrypt) {
   app.put("/api/settings/privacy", wrap(async function (req, res) {
     var u = await me(req, res); if (!u) return; var b = req.body || {}; var s = await load(u);
     for (var k in PRIV) { if (b[k] !== undefined) { if (PRIV[k].indexOf(b[k]) < 0) return res.status(400).json({ error: "Invalid value for " + k + "." }); s.privacy[k] = b[k]; } }
-    ["searchableByEmail", "showActivityStatus", "showInPeopleDiscovery"].forEach(function (k) { if (b[k] !== undefined) s.privacy[k] = !!b[k]; });
+    ["searchableByEmail", "showActivityStatus", "showInPeopleDiscovery", "profileLocked"].forEach(function (k) { if (b[k] !== undefined) s.privacy[k] = !!b[k]; });
     await save(u, s); res.json({ ok: true, message: "Privacy saved." });
   }));
 
@@ -167,8 +167,14 @@ module.exports = function (app, pool, jwt, JWT_SECRET, bcrypt) {
     var out = {}; dids = (dids || []).filter(function (x) { return typeof x === "string"; }).slice(0, 5000);
     if (!dids.length) return out;
     var [r] = await pool.query("SELECT u.did, s.data FROM users u JOIN user_settings s ON s.user_id = u.id WHERE u.did IN (?)", [dids]);
-    r.forEach(function (row) { try { var x = JSON.parse(row.data) || {}; out[row.did] = (x.privacy && x.privacy.profileVisibility) || "public"; } catch (e) {} });
+    r.forEach(function (row) { try { var x = JSON.parse(row.data) || {}; out[row.did] = (x.privacy && x.privacy.profileLocked) ? "private" : ((x.privacy && x.privacy.profileVisibility) || "public"); } catch (e) {} });
     return out;
+  };
+  /* MILAN-LOCK-PROFILE: is this profile locked? (a locked profile counts as private for everyone who is not a friend) */
+  app.locals.milanLockedOf = async function (did) {
+    var [r] = await pool.query("SELECT s.data FROM users u JOIN user_settings s ON s.user_id = u.id WHERE u.did = ? LIMIT 1", [String(did)]);
+    if (!r.length) return false;
+    try { var x = JSON.parse(r[0].data) || {}; return !!(x.privacy && x.privacy.profileLocked); } catch (e) { return false; }
   };
   /* MILAN-INTERACT: a post owner's settings by DID, for comment / reshare checks */
   app.locals.milanSettingsByDid = async function (did) {

@@ -60,6 +60,8 @@ import androidx.media3.ui.PlayerView
 import coil.compose.AsyncImage
 import kotlinx.coroutines.launch
 import androidx.compose.ui.draw.drawBehind
+import org.json.JSONObject
+import androidx.compose.ui.text.style.TextAlign
 
 data class Stats(val posts: Int, val followers: Int, val following: Int, val friends: Int, val iFollow: Boolean)
 
@@ -119,6 +121,9 @@ fun ProfileView(did: String, name: String, isMe: Boolean, onAuthFail: () -> Unit
     var editing by remember { mutableStateOf(false) }
     var composing by remember { mutableStateOf(false) }
     var reload by remember { mutableIntStateOf(0) }
+    /* MILAN-LOCK-PROFILE: the server says whether this profile is locked for me */
+    var locked by remember(did) { mutableStateOf(false) }
+    LaunchedEffect(did, reload) { if (!isMe) locked = try { JSONObject(Api.profileExt(did)).optBoolean("locked") } catch (e: Exception) { false } }
     LaunchedEffect(did, reload) {
         try {
             val st = Api.followStats(did)
@@ -155,6 +160,7 @@ fun ProfileView(did: String, name: String, isMe: Boolean, onAuthFail: () -> Unit
                     ProfileHalo(did, displayName)
                     Column(Modifier.padding(start = 14.dp).weight(1f)) {
                         Text(displayName, color = MT.fg, fontSize = 18.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                        if (locked) Text("\uD83D\uDD12 Locked profile", color = MT.c(0xFFC4B5FD), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 2.dp))
                         Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.SpaceBetween) {
                             StatBox(stats?.posts, "Posts"); StatBox(stats?.followers, "Followers")
                             StatBox(stats?.following, "Following"); StatBox(stats?.friends, "Friends")
@@ -199,7 +205,7 @@ fun ProfileView(did: String, name: String, isMe: Boolean, onAuthFail: () -> Unit
         }
         item(span = { GridItemSpan(maxLineSpan) }, contentType = "profile-header") {
             Column(Modifier.fillMaxWidth()) {
-                HighlightsRow(did, isMe, onAuthFail)
+                if (!locked) HighlightsRow(did, isMe, onAuthFail)
             }
         }
         item(span = { GridItemSpan(maxLineSpan) }, contentType = "profile-header") {
@@ -221,7 +227,8 @@ fun ProfileView(did: String, name: String, isMe: Boolean, onAuthFail: () -> Unit
                 if (ptab == 2 && isMe) SavedCollectionsBar(savedCol) { savedCol = it }
             }
         }
-        if (list.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
+        if (locked) item(span = { GridItemSpan(maxLineSpan) }) { LockedNotice(displayName) }
+        if (list.isEmpty() && !locked) item(span = { GridItemSpan(maxLineSpan) }) {
             Text(if (ptab >= 2 && extraBusy) "Loading..." else when (ptab) { 1 -> "No reels yet."; 2 -> "Nothing saved here yet."; 4 -> "No reposts yet."; 5 -> "Archived posts show here. Only you can see them."; 3 -> if (isMe) "No photos or videos of you yet." else "No photos or videos of them yet."; else -> "No posts yet." }, color = Muted, modifier = Modifier.padding(32.dp))
         }
         items(list, key = { it.id }, contentType = { "tile" }) { p ->
@@ -400,5 +407,15 @@ private fun ReachCell(value: String, label: String) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Text(value, color = MT.fg, fontSize = 19.sp, fontWeight = FontWeight.Bold)
         Text(label, color = Muted, fontSize = 11.sp)
+    }
+}
+
+/* MILAN-LOCK-PROFILE: what people who are not friends see on a locked profile */
+@Composable
+private fun LockedNotice(name: String) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 36.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(Modifier.size(64.dp).clip(CircleShape).background(Brush.linearGradient(listOf(Purple, Cyan))), contentAlignment = Alignment.Center) { Text("\uD83D\uDD12", fontSize = 28.sp) }
+        Text(name.ifEmpty { "This person" } + " locked their profile", color = MT.fg, fontSize = 17.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 14.dp))
+        Text("Only their friends can see their posts, reels, highlights, bio and links. Send a friend request to see more.", color = Muted, fontSize = 13.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 6.dp))
     }
 }
