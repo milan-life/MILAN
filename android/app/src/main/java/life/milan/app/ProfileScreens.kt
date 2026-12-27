@@ -59,6 +59,7 @@ import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import coil.compose.AsyncImage
 import kotlinx.coroutines.launch
+import androidx.compose.ui.draw.drawBehind
 
 data class Stats(val posts: Int, val followers: Int, val following: Int, val friends: Int, val iFollow: Boolean)
 
@@ -103,6 +104,7 @@ fun MyProfile(me: Me?, onAuthFail: () -> Unit) {
 fun ProfileView(did: String, name: String, isMe: Boolean, onAuthFail: () -> Unit, onBack: (() -> Unit)? = null) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
+    val hap = androidx.compose.ui.platform.LocalHapticFeedback.current
     var stats by remember(did) { mutableStateOf<Stats?>(null) }
     var posts by remember(did) { mutableStateOf<List<Post>>(emptyList()) }
     var views by remember(did) { mutableStateOf<Map<String, Int>>(emptyMap()) }
@@ -143,7 +145,7 @@ fun ProfileView(did: String, name: String, isMe: Boolean, onAuthFail: () -> Unit
         horizontalArrangement = Arrangement.spacedBy(2.dp), verticalArrangement = Arrangement.spacedBy(2.dp)
     ) {
         item(span = { GridItemSpan(maxLineSpan) }) {
-            Column(Modifier.fillMaxWidth().profileEnter()) {
+            Column(Modifier.fillMaxWidth().profileAura(did).profileEnter()) {
                 if (onBack != null) Row(Modifier.fillMaxWidth().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = onBack) { MIcon(Icons.Rounded.ArrowBack, contentDescription = "Back", tint = MT.fg) }
                     Text(ext?.username?.takeIf { it.isNotEmpty() } ?: displayName, color = MT.fg, fontSize = 18.sp, fontWeight = FontWeight.Bold, maxLines = 1, modifier = Modifier.weight(1f))
@@ -160,6 +162,10 @@ fun ProfileView(did: String, name: String, isMe: Boolean, onAuthFail: () -> Unit
                     }
                 }
                 ProfileBioBlock(ext)
+            }
+        }
+        item(span = { GridItemSpan(maxLineSpan) }, contentType = "profile-header") {
+            Column(Modifier.fillMaxWidth()) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (isMe) {
                         ProfileButton("New post", Modifier.weight(1f), primary = true) { composing = true }
@@ -178,6 +184,7 @@ fun ProfileView(did: String, name: String, isMe: Boolean, onAuthFail: () -> Unit
                         }
                     }
                 }
+                if (isMe && !SpView.hideCounts) ProfileReachCard(views.values.sum(), posts.sumOf { it.likes }, stats?.followers ?: 0)
                 if (isMe) InviteCard()
                 if (true) {
                     val pro: List<Pair<String, ImageVector>> = listOf(
@@ -188,13 +195,21 @@ fun ProfileView(did: String, name: String, isMe: Boolean, onAuthFail: () -> Unit
                         pro.forEachIndexed { i, (label, ic) -> ProMiniTool(label, ic, i, Modifier.weight(1f)) { if (!ToolNav.launch(label)) info = "$label opens right here in the next update." } }
                     }
                 } else Spacer(Modifier.height(12.dp))
+            }
+        }
+        item(span = { GridItemSpan(maxLineSpan) }, contentType = "profile-header") {
+            Column(Modifier.fillMaxWidth()) {
                 HighlightsRow(did, isMe, onAuthFail)
+            }
+        }
+        item(span = { GridItemSpan(maxLineSpan) }, contentType = "profile-header") {
+            Column(Modifier.fillMaxWidth()) {
                 Row(Modifier.fillMaxWidth()) {
                     val tabs = if (isMe) (listOf(0 to Icons.Outlined.GridOn, 1 to MilanIcons.Reels, 2 to Icons.Outlined.BookmarkBorder, 3 to Icons.Outlined.AssignmentInd, 4 to Icons.Rounded.Repeat) + (if (isMe) listOf(5 to Icons.Outlined.Inventory2) else emptyList()))
                         else (listOf(0 to Icons.Outlined.GridOn, 1 to MilanIcons.Reels, 3 to Icons.Outlined.AssignmentInd, 4 to Icons.Rounded.Repeat) + (if (isMe) listOf(5 to Icons.Outlined.Inventory2) else emptyList()))
                     tabs.forEach { (r, ic) ->
                         Box(
-                            Modifier.weight(1f).height(48.dp).clickable { ptab = r },
+                            Modifier.weight(1f).height(48.dp).clickable { if (ptab != r) hap.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove); ptab = r },
                             contentAlignment = Alignment.Center
                         ) {
                             ProfileTabIcon(ic, ptab == r)
@@ -209,8 +224,8 @@ fun ProfileView(did: String, name: String, isMe: Boolean, onAuthFail: () -> Unit
         if (list.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
             Text(if (ptab >= 2 && extraBusy) "Loading..." else when (ptab) { 1 -> "No reels yet."; 2 -> "Nothing saved here yet."; 4 -> "No reposts yet."; 5 -> "Archived posts show here. Only you can see them."; 3 -> if (isMe) "No photos or videos of you yet." else "No photos or videos of them yet."; else -> "No posts yet." }, color = Muted, modifier = Modifier.padding(32.dp))
         }
-        items(list, key = { it.id }) { p ->
-                Box(Modifier.animateItem()) { ProfileTile(p) { if (p.isVideo || p.ytId.isNotEmpty()) reelAt = p.id else shown = p } }
+        items(list, key = { it.id }, contentType = { "tile" }) { p ->
+                Box(Modifier.animateItem()) { ProfileTile(p, views[p.id] ?: 0) { if (p.isVideo || p.ytId.isNotEmpty()) reelAt = p.id else shown = p } }
             }
     }
     shown?.let { p ->
@@ -351,3 +366,39 @@ private fun BoxScope.ProfileTabIcon(ic: ImageVector, on: Boolean) {
     Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth(0.5f).height(3.dp).graphicsLayer { scaleX = a; alpha = a }.clip(RoundedCornerShape(2.dp)).background(Brush.horizontalGradient(listOf(Purple, Cyan))))
 }
 
+/* MILAN-PROFILE-RICH: a soft colour aura behind the header, its hue taken from the person's DID. Drawn once, nothing animates while scrolling. */
+private fun Modifier.profileAura(did: String): Modifier = this.drawBehind {
+    val h = ((did.hashCode() % 360) + 360) % 360
+    val c1 = Color.hsv(h.toFloat(), 0.65f, 0.85f, 0.36f)
+    val c2 = Color.hsv(((h + 60) % 360).toFloat(), 0.6f, 0.8f, 0.18f)
+    drawRect(Brush.verticalGradient(listOf(c1, c2, Color.Transparent), startY = 0f, endY = size.height.coerceAtMost(260.dp.toPx())))
+}
+
+/* MILAN-PROFILE-RICH: your reach at a glance; the numbers count up when the profile opens */
+@Composable
+private fun ProfileReachCard(views: Int, likes: Int, followers: Int) {
+    var go by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { go = true }
+    val v by animateIntAsState(if (go) views else 0, tween(1100, easing = FastOutSlowInEasing), label = "rv")
+    val l by animateIntAsState(if (go) likes else 0, tween(1100, easing = FastOutSlowInEasing), label = "rl")
+    val f by animateIntAsState(if (go) followers else 0, tween(1100, easing = FastOutSlowInEasing), label = "rf")
+    Row(
+        Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp).clip(RoundedCornerShape(18.dp))
+            .background(Brush.linearGradient(listOf(MT.c(0x332A1F5C), MT.c(0x2214B8A6))))
+            .border(1.dp, Brush.linearGradient(listOf(Purple.copy(alpha = 0.55f), Cyan.copy(alpha = 0.45f))), RoundedCornerShape(18.dp))
+            .padding(vertical = 12.dp),
+        horizontalArrangement = Arrangement.SpaceEvenly
+    ) {
+        ReachCell(compact(v), "Views")
+        ReachCell(compact(l), "Likes")
+        ReachCell(compact(f), "Followers")
+    }
+}
+
+@Composable
+private fun ReachCell(value: String, label: String) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(value, color = MT.fg, fontSize = 19.sp, fontWeight = FontWeight.Bold)
+        Text(label, color = Muted, fontSize = 11.sp)
+    }
+}
