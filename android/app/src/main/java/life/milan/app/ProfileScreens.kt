@@ -64,6 +64,11 @@ import org.json.JSONObject
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.geometry.Offset
+import coil.request.ImageRequest
 
 data class Stats(val posts: Int, val followers: Int, val following: Int, val friends: Int, val iFollow: Boolean)
 
@@ -120,6 +125,9 @@ fun ProfileView(did: String, name: String, isMe: Boolean, onAuthFail: () -> Unit
     var shown by remember { mutableStateOf<Post?>(null) }
     var reelAt by remember { mutableStateOf<String?>(null) }
     var info by remember { mutableStateOf<String?>(null) }
+    /* MILAN-DP-VIEW: the profile photo, full screen */
+    var dpOpen by remember(did) { mutableStateOf(false) }
+    if (dpOpen) DpViewer(did, displayName) { dpOpen = false }
     var editing by remember { mutableStateOf(false) }
     var composing by remember { mutableStateOf(false) }
     var reload by remember { mutableIntStateOf(0) }
@@ -168,7 +176,7 @@ fun ProfileView(did: String, name: String, isMe: Boolean, onAuthFail: () -> Unit
                     if (!isMe) ProfileMoreButton(did, displayName)
                 }
                 Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    ProfileHalo(did, displayName)
+                    ProfileHalo(did, displayName) { if (locked) info = "This profile is locked." else dpOpen = true }
                     Column(Modifier.padding(start = 14.dp).weight(1f)) {
                         Text(displayName, color = MT.fg, fontSize = 18.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                         if (locked) Text("\uD83D\uDD12 Locked profile", color = MT.c(0xFFC4B5FD), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 2.dp))
@@ -354,7 +362,7 @@ fun PeopleScreen2(onAuthFail: () -> Unit, onOpen: (String, String) -> Unit) {
 
 /* MILAN-PROFILE-PREMIUM: animated halo, entrance, springy tabs. All motion runs in graphicsLayer on the render thread. */
 @Composable
-private fun ProfileHalo(did: String, name: String) {
+private fun ProfileHalo(did: String, name: String, onTap: () -> Unit = {}) {
     val inf = rememberInfiniteTransition(label = "halo")
     val spin by inf.animateFloat(0f, 360f, infiniteRepeatable(tween(6000, easing = LinearEasing)), label = "spin")
     val breathe by inf.animateFloat(0.45f, 1f, infiniteRepeatable(tween(2200, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "breathe")
@@ -364,7 +372,7 @@ private fun ProfileHalo(did: String, name: String) {
     Box(Modifier.size(100.dp).graphicsLayer { scaleX = pop; scaleY = pop }, contentAlignment = Alignment.Center) {
         Box(Modifier.size(100.dp).graphicsLayer { alpha = breathe }.clip(CircleShape).background(Brush.radialGradient(listOf(Purple.copy(alpha = 0.5f), Color.Transparent))))
         Box(Modifier.size(90.dp).graphicsLayer { rotationZ = spin }.clip(CircleShape).background(Brush.sweepGradient(listOf(Purple, Cyan, MT.c(0xFFFF5C9A), Purple))))
-        Box(Modifier.size(84.dp).clip(CircleShape).milanBg().padding(2.dp)) { Avatar(did, name, 80.dp) }
+        Box(Modifier.size(84.dp).clip(CircleShape).clickable { onTap() }.milanBg().padding(2.dp)) { Avatar(did, name, 80.dp) }
     }
 }
 
@@ -496,5 +504,46 @@ private fun PeopleRow(p: JSONObject, myDid: String, onOpen: (String, String) -> 
                 busy = true
                 scope.launch { try { if (f) Api.unfollow(d) else Api.follow(d); f = !f } catch (e: Exception) { }; busy = false }
             }.padding(horizontal = 14.dp, vertical = 7.dp))
+    }
+}
+
+/* MILAN-DP-VIEW: tap the profile photo and it grows from a circle to full screen with a spring; pinch or double-tap to zoom;
+   tap again (or press back) and it settles back. */
+@Composable
+private fun DpViewer(did: String, name: String, onClose: () -> Unit) {
+    val ctx = LocalContext.current
+    var shown by remember { mutableStateOf(false) }
+    var closing by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { shown = true }
+    val t by animateFloatAsState(if (shown && !closing) 1f else 0f, spring(dampingRatio = 0.78f, stiffness = 320f), label = "dp", finishedListener = { if (closing) onClose() })
+    var zoom by remember { mutableFloatStateOf(1f) }
+    var off by remember { mutableStateOf(Offset.Zero) }
+    val close = { if (!closing) { closing = true; zoom = 1f; off = Offset.Zero } }
+    androidx.compose.ui.window.Dialog(onDismissRequest = { close() }, properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+        Box(
+            Modifier.fillMaxSize().graphicsLayer { alpha = t }.background(Color.Black.copy(alpha = 0.95f))
+                .pointerInput(Unit) { detectTapGestures(onTap = { close() }, onDoubleTap = { if (zoom > 1.05f) { zoom = 1f; off = Offset.Zero } else zoom = 2.5f }) },
+            contentAlignment = Alignment.Center
+        ) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Box(
+                    Modifier.fillMaxWidth().aspectRatio(1f)
+                        .graphicsLayer { val s = (0.3f + 0.7f * t) * zoom; scaleX = s; scaleY = s; translationX = off.x; translationY = off.y }
+                        .clip(RoundedCornerShape(((1f - t) * 400f + 10f * t).dp))
+                        .pointerInput(Unit) { detectTransformGestures { _, pan, z, _ -> zoom = (zoom * z).coerceIn(1f, 5f); off = if (zoom > 1.01f) off + pan else Offset.Zero } },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Box(Modifier.fillMaxSize().background(Brush.linearGradient(listOf(Purple, Cyan))), contentAlignment = Alignment.Center) {
+                        Text(name.trim().take(1).uppercase().ifEmpty { "M" }, color = Color.White, fontSize = 96.sp, fontWeight = FontWeight.Black)
+                    }
+                    AsyncImage(
+                        model = ImageRequest.Builder(ctx).data("https://milanlife.in/api/social/avatar/" + did).crossfade(200).build(),
+                        contentDescription = name, imageLoader = AvatarCache.loader(ctx), contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()
+                    )
+                }
+                Text(name, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 18.dp).graphicsLayer { alpha = t })
+                Text("Tap to close", color = Color.White.copy(alpha = 0.5f), fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp).graphicsLayer { alpha = t })
+            }
+        }
     }
 }
