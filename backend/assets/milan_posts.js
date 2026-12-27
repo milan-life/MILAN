@@ -1192,9 +1192,13 @@ module.exports = function (app, pool, dwnSpaceDir, path, fs, checkQuota) {
     + "window.addEventListener('popstate',function(){location.reload()})})();";
   /* MILAN-CS6: web and image results follow Google's own ranking (anonymous, en-IN) through MILAN's private SearXNG.
      If Google returns fewer than 5 results (for example when it briefly blocks the server), the mixed ranking of the other engines is used instead. */
+  /* MILAN-CS7: Google ranking first, then Google's ranking through Startpage, then the other engines. After Google refuses the server, skip it for 10 minutes. */
+  var CS7 = { gDown: 0 };
   async function cs3Web(q, page) {
-    var g = await cs3WebRaw(q, page, "google");
-    if (g.results.length >= 5) { g.src = "Google"; return g; }
+    var g = { results: [], suggestions: [], answers: [], corrections: [] };
+    if (Date.now() > CS7.gDown) { g = await cs3WebRaw(q, page, "google"); if (g.results.length >= 5) { g.src = "Google"; return g; } CS7.gDown = Date.now() + 600000; }
+    var sp = await cs3WebRaw(q, page, "startpage");
+    if (sp.results.length >= 5) { sp.src = "Google (via Startpage)"; if (!(sp.suggestions || []).length && (g.suggestions || []).length) sp.suggestions = g.suggestions; return sp; }
     var m = await cs3WebRaw(q, page, "");
     if (!m.results.length && g.results.length) { g.src = "Google"; return g; }
     m.src = m.results.length ? "Bing, DuckDuckGo and others" : "";
