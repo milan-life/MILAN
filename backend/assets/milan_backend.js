@@ -12,7 +12,9 @@ app.use(function (req, res, next) {
   var p = req.path, m = null;
   if (p.length > 1 && p.charAt(p.length - 1) === "/") m = p.replace(/\/+$/, "");
   else if (/^\/seo\/[a-z0-9-]+\.html$/i.test(p)) m = p.replace(/^\/seo\//, "/").replace(/\.html$/i, "");
+  if (!m && p !== p.toLowerCase()) m = p;
   if (!m) return next();
+  m = m.toLowerCase();
   var slug = m.replace(/^\//, "");
   var ok = (typeof MILAN_SEO !== "undefined" && MILAN_SEO.indexOf(slug) >= 0) || slug === "crypto" || /^crypto\/[a-z0-9-]+$/.test(slug);
   if (!ok) return next();
