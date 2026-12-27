@@ -40,6 +40,8 @@ module.exports = function (app, pool, spMe, cnList, notify) {
       var me = await who(req, res); if (!me) return;
       var did = String(req.query.did || me.did);
       if (!DID.test(did)) return res.status(400).json({ error: "Invalid DID" });
+      /* MILAN-PEOPLE-LISTS: a locked profile shows its followers and following to friends only */
+      if (did !== me.did && req.app.locals.milanLockedOf && (await req.app.locals.milanLockedOf(did)) && !(req.app.locals.milanIsFriend && (await req.app.locals.milanIsFriend(me.did, did)))) return res.status(403).json({ error: "This profile is locked. Only friends can see who they are connected with." });
       await sync(did);
       var other = which === "followers" ? "f.follower" : "f.followee", key = which === "followers" ? "f.followee" : "f.follower";
       var [rows] = await pool.execute("SELECT u.did, u.name, (SELECT COUNT(*) FROM follows x WHERE x.follower = ? AND x.followee = u.did) AS iFollow, (SELECT COUNT(*) FROM follows y WHERE y.follower = u.did AND y.followee = ?) AS followsYou FROM follows f JOIN users u ON u.did = " + other + " WHERE " + key + " = ? ORDER BY f.created_at DESC LIMIT 500", [me.did, me.did, did]);

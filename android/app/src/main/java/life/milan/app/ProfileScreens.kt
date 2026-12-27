@@ -62,6 +62,8 @@ import kotlinx.coroutines.launch
 import androidx.compose.ui.draw.drawBehind
 import org.json.JSONObject
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.ui.text.style.TextOverflow
 
 data class Stats(val posts: Int, val followers: Int, val following: Int, val friends: Int, val iFollow: Boolean)
 
@@ -73,9 +75,9 @@ fun compact(n: Int): String = when {
 }
 
 @Composable
-fun StatBox(n: Int?, label: String) {
+fun StatBox(n: Int?, label: String, onClick: (() -> Unit)? = null) {
     val statAnim by animateIntAsState(n ?: 0, tween(900, easing = FastOutSlowInEasing), label = "stat")
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(Modifier.clip(RoundedCornerShape(12.dp)).then(if (onClick != null) Modifier.clickable { onClick() } else Modifier).padding(horizontal = 6.dp, vertical = 2.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Text(if (n == null) "-" else compact(statAnim), color = MT.fg, fontSize = 17.sp, fontWeight = FontWeight.ExtraBold)
         Text(label, color = Muted, fontSize = 11.sp)
     }
@@ -121,6 +123,15 @@ fun ProfileView(did: String, name: String, isMe: Boolean, onAuthFail: () -> Unit
     var editing by remember { mutableStateOf(false) }
     var composing by remember { mutableStateOf(false) }
     var reload by remember { mutableIntStateOf(0) }
+    /* MILAN-PEOPLE-LISTS: the Followers / Following / Friends sheet, and a profile opened from it */
+    var peopleTab by remember(did) { mutableStateOf("") }
+    var openP by remember { mutableStateOf<Pair<String, String>?>(null) }
+    if (peopleTab.isNotEmpty()) PeopleSheet(did, displayName, peopleTab, stats?.followers, stats?.following, stats?.friends, onOpen = { d, n -> peopleTab = ""; openP = d to n }, onClose = { peopleTab = "" })
+    openP?.let { (d, n) ->
+        androidx.compose.ui.window.Dialog(onDismissRequest = { openP = null }, properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+            Box(Modifier.fillMaxSize().milanBg()) { ProfileView(d, n, false, onAuthFail, onBack = { openP = null }) }
+        }
+    }
     /* MILAN-LOCK-PROFILE: the server says whether this profile is locked for me */
     var locked by remember(did) { mutableStateOf(false) }
     LaunchedEffect(did, reload) { if (!isMe) locked = try { JSONObject(Api.profileExt(did)).optBoolean("locked") } catch (e: Exception) { false } }
@@ -162,8 +173,8 @@ fun ProfileView(did: String, name: String, isMe: Boolean, onAuthFail: () -> Unit
                         Text(displayName, color = MT.fg, fontSize = 18.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                         if (locked) Text("\uD83D\uDD12 Locked profile", color = MT.c(0xFFC4B5FD), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 2.dp))
                         Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                            StatBox(stats?.posts, "Posts"); StatBox(stats?.followers, "Followers")
-                            StatBox(stats?.following, "Following"); StatBox(stats?.friends, "Friends")
+                            StatBox(stats?.posts, "Posts"); StatBox(stats?.followers, "Followers") { peopleTab = "followers" }
+                            StatBox(stats?.following, "Following") { peopleTab = "following" }; StatBox(stats?.friends, "Friends") { peopleTab = "friends" }
                         }
                     }
                 }
@@ -417,5 +428,73 @@ private fun LockedNotice(name: String) {
         Box(Modifier.size(64.dp).clip(CircleShape).background(Brush.linearGradient(listOf(Purple, Cyan))), contentAlignment = Alignment.Center) { Text("\uD83D\uDD12", fontSize = 28.sp) }
         Text(name.ifEmpty { "This person" } + " locked their profile", color = MT.fg, fontSize = 17.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 14.dp))
         Text("Only their friends can see their posts, reels, highlights, bio and links. Send a friend request to see more.", color = Muted, fontSize = 13.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 6.dp))
+    }
+}
+
+/* MILAN-PEOPLE-LISTS: Followers, Following and Friends in one premium sheet */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun PeopleSheet(did: String, name: String, start: String, followers: Int?, following: Int?, friends: Int?, onOpen: (String, String) -> Unit, onClose: () -> Unit) {
+    var tab by remember { mutableStateOf(start) }
+    var q by remember { mutableStateOf("") }
+    var myDid by remember { mutableStateOf("") }
+    val cache = remember { mutableStateMapOf<String, List<JSONObject>>() }
+    val err = remember { mutableStateMapOf<String, String>() }
+    LaunchedEffect(Unit) { myDid = try { Api.me().did } catch (e: Exception) { "" } }
+    LaunchedEffect(tab) {
+        if (cache[tab] == null && err[tab] == null) {
+            try { val a = Api.peopleList(tab, did); cache[tab] = (0 until a.length()).mapNotNull { a.optJSONObject(it) } }
+            catch (e: AuthException) { onClose() } catch (e: Exception) { err[tab] = e.message ?: "Could not load the list." }
+        }
+    }
+    ModalBottomSheet(onDismissRequest = onClose, containerColor = MT.c(0xFF10131F), contentColor = MT.fg,
+        dragHandle = { Box(Modifier.padding(top = 10.dp, bottom = 6.dp).size(width = 44.dp, height = 5.dp).clip(RoundedCornerShape(3.dp)).background(MT.c(0x33FFFFFF))) }) {
+        Column(Modifier.fillMaxWidth().fillMaxHeight(0.88f)) {
+            Text(name, color = MT.fg, fontSize = 17.sp, fontWeight = FontWeight.Bold, maxLines = 1, modifier = Modifier.padding(horizontal = 18.dp))
+            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(Triple("followers", "Followers", followers), Triple("following", "Following", following), Triple("friends", "Friends", friends)).forEach { (k, lbl, n) ->
+                    val on = tab == k
+                    val bg by animateColorAsState(if (on) Purple else MT.c(0x14FFFFFF), label = "pt")
+                    Column(Modifier.weight(1f).clip(RoundedCornerShape(14.dp)).background(bg).clickable { tab = k; q = "" }.padding(vertical = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(if (n == null) "-" else compact(n), color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.ExtraBold)
+                        Text(lbl, color = if (on) Color.White else Muted, fontSize = 11.sp)
+                    }
+                }
+            }
+            OutlinedTextField(value = q, onValueChange = { q = it.take(40) }, singleLine = true, placeholder = { Text("Search") }, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp),
+                colors = OutlinedTextFieldDefaults.colors(focusedTextColor = MT.fg, unfocusedTextColor = MT.fg, focusedBorderColor = Purple, unfocusedBorderColor = MT.c(0x22FFFFFF), cursorColor = Purple))
+            val list = cache[tab]; val e = err[tab]
+            when {
+                e != null -> Text(e, color = Muted, fontSize = 14.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(28.dp))
+                list == null -> Box(Modifier.fillMaxWidth().padding(28.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = Purple) }
+                else -> {
+                    val found = if (q.isBlank()) list else list.filter { it.optString("name").contains(q.trim(), ignoreCase = true) }
+                    if (found.isEmpty()) Text(if (q.isNotBlank()) "No one matches." else when (tab) { "followers" -> "No followers yet."; "following" -> "Not following anyone yet."; else -> "No friends yet." }, color = Muted, fontSize = 14.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(28.dp))
+                    else LazyColumn(Modifier.fillMaxWidth().weight(1f), contentPadding = PaddingValues(vertical = 8.dp)) {
+                        items(found, key = { it.optString("did") }) { p -> PeopleRow(p, myDid, onOpen) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PeopleRow(p: JSONObject, myDid: String, onOpen: (String, String) -> Unit) {
+    val scope = rememberCoroutineScope()
+    val d = p.optString("did"); val n = p.optString("name").ifEmpty { "MILAN user" }
+    var f by remember(d) { mutableStateOf(p.optBoolean("iFollow")) }
+    var busy by remember(d) { mutableStateOf(false) }
+    Row(Modifier.fillMaxWidth().clickable { onOpen(d, n) }.padding(horizontal = 16.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+        Avatar(d, n, 48.dp)
+        Column(Modifier.weight(1f).padding(start = 12.dp, end = 8.dp)) {
+            Text(n, color = MT.fg, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(if (d == myDid) "You" else if (p.optBoolean("followsYou")) "Follows you" else "MILAN member", color = if (p.optBoolean("followsYou")) MT.c(0xFFC4B5FD) else Muted, fontSize = 12.sp)
+        }
+        if (d.isNotEmpty() && d != myDid && myDid.isNotEmpty()) Text(if (f) "Following" else "Follow", color = if (f) MT.fg else Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.clip(RoundedCornerShape(10.dp)).background(if (f) MT.c(0x22FFFFFF) else Purple).clickable(enabled = !busy) {
+                busy = true
+                scope.launch { try { if (f) Api.unfollow(d) else Api.follow(d); f = !f } catch (e: Exception) { }; busy = false }
+            }.padding(horizontal = 14.dp, vertical = 7.dp))
     }
 }

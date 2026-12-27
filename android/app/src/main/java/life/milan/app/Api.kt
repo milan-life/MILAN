@@ -202,6 +202,7 @@ object Api {
     }
 
     suspend fun friendsCount(did: String): Int = JSONObject(call("/api/social/friends-count?did=" + enc(did))).optInt("friends")
+    suspend fun peopleList(kind: String, did: String): JSONArray { val p = when (kind) { "followers" -> "/api/follow/followers"; "following" -> "/api/follow/following"; else -> "/api/social/friends" }; val s = call(p + "?did=" + enc(did)).trim(); return if (s.startsWith("[")) JSONArray(s) else (JSONObject(s).optJSONArray("items") ?: JSONArray()) }
 
     suspend fun followingSet(): Set<String> {
         val s = call("/api/follow/following").trim()
