@@ -538,7 +538,7 @@ private fun DpViewer(did: String, name: String, onClose: () -> Unit) {
                     }
                     AsyncImage(
                         model = ImageRequest.Builder(ctx).data("https://milanlife.in/api/social/avatar/" + did).crossfade(200).build(),
-                        contentDescription = name, imageLoader = AvatarCache.loader(ctx), contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()
+                        contentDescription = name, imageLoader = AvatarImages.loader(ctx), contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()
                     )
                 }
                 Text(name, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 18.dp).graphicsLayer { alpha = t })
