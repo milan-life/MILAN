@@ -162,6 +162,7 @@ fun MainScreen(onAuthFail: () -> Unit, onLogout: () -> Unit) {
     LaunchedEffect(DrawerNav.close.intValue) { if (DrawerNav.close.intValue > 0) drawer.close() }
     LaunchedEffect(drawer.targetValue) { if (drawer.targetValue == androidx.compose.material3.DrawerValue.Open) MotionNav.drawerPulse.intValue++ }
     LaunchedEffect(ChatNav.target.value) { if (ChatNav.target.value != null) { clearOverlays(); tab = 2 } }
+    LaunchedEffect(ProfileOpenNav.target.value) { ProfileOpenNav.target.value?.let { openUser = it; ProfileOpenNav.target.value = null } }
     BackHandler(enabled = openUser != null || notifOpen || settingsOpen || drawer.isOpen || tab != 0) {
         when {
             drawer.isOpen -> scope.launch { drawer.close() }

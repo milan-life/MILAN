@@ -52,6 +52,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
+import androidx.compose.foundation.interaction.MutableInteractionSource
 
 data class Conv(val did: String, val name: String, val last: String, val at: String, val lastSender: String)
 data class ChatFriend(val did: String, val name: String)
@@ -60,6 +61,12 @@ data class ChatMsg(val id: String, val text: String, val sender: String, val sen
 object ChatNav {
     val target = mutableStateOf<Pair<String, String>?>(null)
     fun open(did: String, name: String) { target.value = did to name }
+}
+
+/* MILAN-CHAT-PROFILE: open someone's profile from anywhere (for example the chat header); MainScreen shows it */
+object ProfileOpenNav {
+    val target = mutableStateOf<Pair<String, String>?>(null)
+    fun open(did: String, name: String) { if (did.isNotEmpty()) target.value = did to name }
 }
 
 fun nowIso(): String = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }.format(Date())
@@ -235,14 +242,15 @@ fun ChatThread(did: String, name: String, onAuthFail: () -> Unit, onBack: () -> 
             finally { f.delete() }
         }
     }
-    Box(Modifier.fillMaxSize().milanBg()) {
+    /* MILAN-CHAT-PROFILE: the chat takes every tap, so nothing falls through to the screen underneath */
+    Box(Modifier.fillMaxSize().milanBg().clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { }) {
     ChatAura()
     if (extras.vanishOn) Box(Modifier.fillMaxSize().background(Brush.radialGradient(listOf(MT.c(0x332E1065), MT.c(0xCC05030F)))))
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().background(MT.c(0x400D1020)).padding(horizontal = 4.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { MIcon(Icons.Rounded.ArrowBack, contentDescription = "Back", tint = MT.fg) }
-            Box(Modifier.size(42.dp).clip(CircleShape).background(Brush.linearGradient(listOf(MT.c(0xFFF5D0A9), MT.c(0xFFA78BFA), MT.c(0xFF22D3EE)))).padding(2.dp)) { RealDp(did, name, 38.dp) }
-            Column(Modifier.padding(start = 10.dp).weight(1f)) {
+            Box(Modifier.size(42.dp).clip(CircleShape).clickable { ProfileOpenNav.open(did, name) }.background(Brush.linearGradient(listOf(MT.c(0xFFF5D0A9), MT.c(0xFFA78BFA), MT.c(0xFF22D3EE)))).padding(2.dp)) { RealDp(did, name, 38.dp) }
+            Column(Modifier.padding(start = 10.dp).weight(1f).clickable { ProfileOpenNav.open(did, name) }) {
                 Text(name, color = MT.fg, fontSize = 17.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     MIcon(if (extras.vanishOn) Icons.Rounded.VisibilityOff else Icons.Rounded.Lock, contentDescription = null, tint = if (extras.vanishOn) MT.c(0xFFC4B5FD) else MT.c(0xFF86EFAC), modifier = Modifier.size(11.dp))
