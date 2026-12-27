@@ -947,7 +947,7 @@ module.exports = function (app, pool, dwnSpaceDir, path, fs, checkQuota) {
   /* MILAN-CS2: Chameleon Search with a deeper index (MILAN pages, public posts from decentralized web nodes, public profiles, news and Wikipedia),
      BM25 ranking with highlighted snippets, tabs, live suggestions and source cards. Private and connections-only profiles are never indexed. */
   var CS2 = { pages: null, pagesAt: 0, people: null, names: {}, peopleAt: 0 };
-  var CS2_TABS = [["all", "All"], ["web", "Web"], ["pages", "MILAN"], ["people", "People"], ["posts", "Posts"], ["news", "News"]];
+  var CS2_TABS = [["all", "All"], ["web", "Web"], ["images", "Images"], ["pages", "MILAN"], ["people", "People"], ["posts", "Posts"], ["news", "News"]];
   var CS2_CHIPS = ["web5", "private browser", "decentralized web node", "hindi ai chatbot", "bitcoin price today", "best social media apps", "MILAN app", "digital identity DID"];
   var CS2_CSS = '.cx-wrap{max-width:820px;margin:0 auto;padding:18px 16px 40px}.cx-hero{text-align:center;padding:8vh 0 3vh}.cx-logo{font-size:clamp(34px,8vw,58px);font-weight:900;letter-spacing:-.02em;line-height:1.05}.cx-tagl{color:#9AA3BF;font-size:15px;margin-top:10px}'
     + '.cx-form{position:relative;margin:22px auto 0;max-width:680px}.cx-box{display:flex;align-items:center;gap:10px;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.12);border-radius:999px;padding:6px 6px 6px 18px;box-shadow:0 10px 40px rgba(124,58,237,.18);transition:border-color .2s,box-shadow .2s}'
@@ -1107,6 +1107,89 @@ module.exports = function (app, pool, dwnSpaceDir, path, fs, checkQuota) {
     + '.cx-sli{display:block;text-decoration:none;padding:9px 10px;border-radius:12px;transition:background .15s}.cx-sli:hover{background:rgba(139,92,246,.12)}'
     + '.cx-slt{display:block;color:#A5B4FC;font-size:15px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.cx-sld{display:block;color:#9AA3BF;font-size:12.5px;margin-top:2px;line-height:1.45}'
     + '@media (max-width:520px){.cx-sl{grid-template-columns:1fr}}';
+  /* MILAN-CS5: Images through MILAN's own SearXNG, shown through a signed image proxy on MILAN's server, so image sites never see the person;
+     the proxy only fetches URLs this server signed, refuses private and local addresses, and passes only real raster images up to 3 MB. */
+  var CS5 = new Map(), CS5_KEY = require("crypto").randomBytes(32);
+  function cs5Sig(u) { return require("crypto").createHmac("sha256", CS5_KEY).update(u).digest("base64url").slice(0, 22); }
+  function cs5Abs(u) { u = String(u || ""); return u.indexOf("//") === 0 ? "https:" + u : u; }
+  function cs5Prox(u) { u = cs2Url(cs5Abs(u)); return u ? "/search/img?u=" + encodeURIComponent(u) + "&s=" + cs5Sig(u) : ""; }
+  function cs5Private(ip) { ip = String(ip || "").toLowerCase(); return ip === "::" || ip === "::1" || /^(127\.|10\.|0\.|169\.254\.|192\.168\.|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.|172\.(1[6-9]|2\d|3[01])\.)/.test(ip) || /^(fc|fd|fe80:)/.test(ip) || /^::ffff:(127|10|0|169\.254|192\.168)\./.test(ip); }
+  function cs5Img(q, page) {
+    var key = page + "|" + q.toLowerCase(), hit = CS5.get(key);
+    if (hit && Date.now() - hit.at < 600000) return Promise.resolve(hit.v);
+    return new Promise(function (ok) {
+      var done = false, fin = function (v) { if (done) return; done = true; if (v.length) { CS5.set(key, { at: Date.now(), v: v }); if (CS5.size > 300) CS5.delete(CS5.keys().next().value); } ok(v); };
+      var rq = require("http").get({ host: "127.0.0.1", port: 8888, path: "/search?format=json&categories=images&safesearch=2&pageno=" + page + "&q=" + encodeURIComponent(q), headers: { "Accept": "application/json", "Accept-Language": "en-US,en;q=0.8", "User-Agent": "MILAN-Chameleon/1.0" }, timeout: 7000 }, function (r) {
+        var b = ""; r.setEncoding("utf8");
+        r.on("data", function (c) { if (b.length < 4000000) b += c; });
+        r.on("end", function () {
+          try {
+            var d = JSON.parse(b || "{}"), seen = {};
+            fin((d.results || []).map(function (x) {
+              var full = cs2Url(cs5Abs(x.img_src)), th = cs2Url(cs5Abs(x.thumbnail_src)) || full, pgu = cs2Url(x.url) || full;
+              if (!full || seen[full]) return null; seen[full] = 1;
+              return { full: cs5Prox(full), thumb: cs5Prox(th), page: pgu, title: String(x.title || "").slice(0, 120), host: cs3Host(pgu), res: String(x.resolution || "").slice(0, 20) };
+            }).filter(Boolean).slice(0, 60));
+          } catch (e) { fin([]); }
+        });
+      });
+      rq.on("timeout", function () { rq.destroy(); fin([]); });
+      rq.on("error", function () { fin([]); });
+    });
+  }
+  app.get("/search/img", function (req, res) {
+    var u = String(req.query.u || ""), s = String(req.query.s || "");
+    if (!cs2Url(u) || s !== cs5Sig(u)) return res.status(403).end();
+    var done = false, fail = function () { if (done) return; done = true; if (!res.headersSent) res.status(404).end(); };
+    try {
+      var lib = u.indexOf("https:") === 0 ? require("https") : require("http");
+      var rq = lib.get(u, { timeout: 6000, headers: { "User-Agent": "Mozilla/5.0 (compatible; MILAN-Chameleon)", "Accept": "image/avif,image/webp,image/*" },
+        lookup: function (host, opts, cb) {
+          if (typeof opts === "function") { cb = opts; opts = {}; }
+          require("dns").lookup(host, { all: true }, function (err, list) {
+            if (err) return cb(err);
+            if (!list || !list.length || list.some(function (a) { return cs5Private(a.address); })) return cb(new Error("blocked"));
+            if (opts && opts.all) cb(null, list); else cb(null, list[0].address, list[0].family);
+          });
+        } }, function (r) {
+        var ct = String(r.headers["content-type"] || "").split(";")[0].trim().toLowerCase();
+        if (r.statusCode !== 200 || !/^image\/(jpeg|jpg|png|gif|webp|avif|bmp)$/.test(ct)) { r.resume(); return fail(); }
+        var n = 0, chunks = [];
+        r.on("data", function (c) { n += c.length; if (n > 3000000) { r.destroy(); return fail(); } chunks.push(c); });
+        r.on("end", function () { if (done) return; done = true; res.set({ "Content-Type": ct, "Cache-Control": "public, max-age=86400", "X-Content-Type-Options": "nosniff", "Content-Security-Policy": "default-src 'none'" }); res.send(Buffer.concat(chunks)); });
+        r.on("error", fail);
+      });
+      rq.on("timeout", function () { rq.destroy(); fail(); });
+      rq.on("error", fail);
+    } catch (e) { fail(); }
+  });
+  function cs5Tile(x, i) {
+    return '<a class="cx-it" href="' + csEsc(x.page) + '" data-full="' + csEsc(x.full) + '" data-title="' + csEsc(x.title) + '"' + cs2D(i) + '><img src="' + csEsc(x.thumb) + '" alt="' + csEsc(x.title) + '" loading="lazy" decoding="async" onerror="this.parentNode.remove()">'
+      + '<span class="cx-itt">' + csEsc(x.title || x.host) + '</span><span class="cx-ith">' + csEsc(x.host) + (x.res ? ' &middot; ' + csEsc(x.res) : '') + '</span></a>';
+  }
+  function cs5Grid(a) { return '<div class="cx-sec"><div class="cx-ig">' + a.map(cs5Tile).join("") + '</div></div>'; }
+  function cs5Strip(a, q) { if (!a || !a.length) return ""; return '<div class="cx-sec"><div class="cx-h">Images</div><div class="cx-is">' + a.slice(0, 10).map(cs5Tile).join("") + '</div><a class="cx-chip" style="margin-top:8px" href="/search?q=' + encodeURIComponent(q) + '&t=images">See all images</a></div>'; }
+  var CS5_CSS = '.cx-bar{position:fixed;top:0;left:0;height:3px;width:0;background:linear-gradient(90deg,#8B5CF6,#22D3EE);z-index:50;opacity:0;transition:width .3s,opacity .3s}.cx-bar.on{width:75%;opacity:1;transition:width 2.5s ease-out,opacity .2s}'
+    + '.cx-live .cx-hero{padding:2vh 0 0}.cx-live .cx-tagl,.cx-live .cx-chips,.cx-live .cx-hero .cx-stats{display:none}.cx-live .cx-logo{font-size:28px}'
+    + '.cx-is{display:flex;gap:10px;overflow-x:auto;scrollbar-width:none;padding-bottom:4px}.cx-is::-webkit-scrollbar{display:none}.cx-is .cx-it{flex:none;width:150px}'
+    + '.cx-ig{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}'
+    + '.cx-it{display:block;text-decoration:none;color:inherit;border-radius:14px;overflow:hidden;background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.07);animation:cxIn .35s both;transition:transform .15s,border-color .15s}.cx-it:hover{transform:translateY(-2px);border-color:rgba(139,92,246,.6)}'
+    + '.cx-it img{display:block;width:100%;height:130px;object-fit:cover;background:rgba(255,255,255,.05)}.cx-itt{display:block;color:#E8EAF2;font-size:12.5px;padding:7px 9px 0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.cx-ith{display:block;color:#8A93AE;font-size:11px;padding:0 9px 8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}'
+    + '.cx-lb{position:fixed;inset:0;z-index:60;background:rgba(5,6,12,.92);display:flex;align-items:center;justify-content:center;padding:16px;animation:cxIn .2s both}.cx-lbin{max-width:960px;width:100%;text-align:center}.cx-lbin img{max-width:100%;max-height:72vh;border-radius:14px;object-fit:contain}'
+    + '.cx-lbt{color:#E8EAF2;font-size:14px;margin:10px 0}.cx-lbb{display:flex;gap:10px;justify-content:center}button.cx-chip{cursor:pointer;font:inherit;font-size:13px}@media (prefers-reduced-motion:reduce){.cx-it,.cx-lb{animation:none}}';
+  var CS5_JS = "(function(){var i=document.getElementById('cxq'),r=document.getElementById('cxr'),bar=document.getElementById('cxbar');"
+    + "function lb(a){var o=document.createElement('div');o.className='cx-lb';var b=document.createElement('div');b.className='cx-lbin';var im=document.createElement('img');im.src=a.getAttribute('data-full');im.alt='';var tt=document.createElement('div');tt.className='cx-lbt';tt.textContent=a.getAttribute('data-title')||'';"
+    + "var bb=document.createElement('div');bb.className='cx-lbb';var v=document.createElement('a');v.className='cx-chip';v.href=a.getAttribute('href');v.textContent='Visit page';var x=document.createElement('button');x.type='button';x.className='cx-chip cx-lbx';x.textContent='Close';"
+    + "bb.appendChild(v);bb.appendChild(x);b.appendChild(im);b.appendChild(tt);b.appendChild(bb);o.appendChild(b);document.body.appendChild(o);o.addEventListener('click',function(ev){if(ev.target===o||ev.target.closest('.cx-lbx'))o.remove()})}"
+    + "document.addEventListener('click',function(e){var a=e.target.closest('a[data-full]');if(a){e.preventDefault();lb(a)}});"
+    + "if(!i||!r)return;var tm=0,seq=0,last=i.value.trim();function busy(on){if(bar)bar.className=on?'cx-bar on':'cx-bar'}"
+    + "function tabNow(){var m=location.search.match(/[?&]t=([a-z]+)/);return m?m[1]:'all'}"
+    + "function load(u,push){var my=++seq;busy(true);fetch(u+'&frag=1',{credentials:'same-origin'}).then(function(x){if(!x.ok)throw 0;return x.text()}).then(function(h){if(my!==seq)return;r.innerHTML=h;document.body.classList.add('cx-live');if(push)history.pushState(null,'',u);else history.replaceState(null,'',u);busy(false)}).catch(function(){if(my===seq)busy(false)})}"
+    + "function run(q){var t=tabNow();document.title=q+' - Chameleon Search';load('/search?q='+encodeURIComponent(q)+(t!=='all'?'&t='+t:''),false)}"
+    + "i.addEventListener('input',function(){var q=i.value.trim();clearTimeout(tm);if(q.length<2||q===last)return;tm=setTimeout(function(){last=q;run(q)},380)});"
+    + "i.form.addEventListener('submit',function(e){var q=i.value.trim();if(!q)return;e.preventDefault();clearTimeout(tm);last=q;run(q);var s=document.getElementById('cxs');if(s)s.style.display='none';i.blur()});"
+    + "r.addEventListener('click',function(e){var a=e.target.closest('a.cx-tab');if(!a)return;e.preventDefault();load(a.getAttribute('href'),true);window.scrollTo(0,0)});"
+    + "window.addEventListener('popstate',function(){location.reload()})})();";
   function cs3Host(u) { return String(u).replace(/^https?:\/\/(www\.)?/i, "").split(/[\/?#]/)[0]; }
   function cs3Color(h) { var n = 0; for (var i = 0; i < h.length; i++) n = (n * 31 + h.charCodeAt(i)) >>> 0; return "hsl(" + (n % 360) + ",62%,52%)"; }
   function cs3Crumb(u) {
@@ -1150,19 +1233,20 @@ module.exports = function (app, pool, dwnSpaceDir, path, fs, checkQuota) {
   app.get("/search", async function (req, res) {
     res.set({ "Cache-Control": "no-store, private", "X-Robots-Tag": "noindex, nofollow" });
     var ip = String(req.headers["cf-connecting-ip"] || String(req.headers["x-forwarded-for"] || "").split(",")[0] || req.ip || "").trim();
-    csHits[ip] = (csHits[ip] || 0) + 1; if (csHits[ip] > 40) return res.status(429).type("text/plain").send("Too many searches. Please wait a minute.");
+    csHits[ip] = (csHits[ip] || 0) + 1; if (csHits[ip] > 120) return res.status(429).type("text/plain").send("Too many searches. Please wait a minute.");
     var q = String(req.query.q || "").replace(/\s+/g, " ").trim().slice(0, 200), t0 = Date.now();
     var tab = String(req.query.t || "all"); if (!CS2_TABS.some(function (x) { return x[0] === tab; })) tab = "all";
     try {
       var corp = await csCorpus(), pages = cs2Pages(), people = await cs2People();
       var stats = '<p class="cx-stats">Index: <b>' + pages.length + '</b> MILAN pages &middot; <b>' + corp.docs.length + '</b> public posts from <b>' + corp.dwns + '</b> decentralized web nodes &middot; <b>' + people.length + '</b> public profiles &middot; live web results from MILAN&#39;s own private metasearch</p>';
-      var tail = '<style>' + CS2_CSS + CS3_CSS + CS4_CSS + '</style><script>' + CS2_JS + '</script>';
+      var tail = '<style>' + CS2_CSS + CS3_CSS + CS4_CSS + CS5_CSS + '</style><script>' + CS2_JS + CS5_JS + '</script>';
       if (!q) {
         var lt = []; try { lt = (await csLatest()) || []; } catch (e) { lt = []; }
         var h0 = '<div class="cx-wrap"><section class="cx-hero"><div class="cx-logo"><span class="w">Chameleon</span> <span class="grad">Search</span></div><p class="cx-tagl">One search across MILAN pages, public posts in decentralized web nodes, people and the news.</p>' + cs2Form("", "all") + stats
           + '<div class="cx-chips">' + CS2_CHIPS.map(function (c) { return '<a class="cx-chip" href="/search?q=' + encodeURIComponent(c) + '">' + csEsc(c) + '</a>'; }).join("") + '</div></section>';
+        h0 += '<div class="cx-bar" id="cxbar"></div><div id="cxr">';
         if (lt.length) h0 += '<div class="cx-sec"><div class="cx-h">Latest news</div>' + lt.slice(0, 6).map(function (d, i) { return cs2NewsR({ d: d }, [], i); }).join("") + '</div>';
-        return res.type("html").send(csPage("Chameleon Search", h0 + '</div>' + tail));
+        return res.type("html").send(csPage("Chameleon Search", h0 + '</div></div>' + tail));
       }
       var toks = csTok(q).filter(function (x, i, a) { return a.indexOf(x) === i && ["amp", "quot", "lt", "gt", "mark", "39"].indexOf(x) < 0; }).slice(0, 12);
       var pg = Math.max(1, Math.min(10, parseInt(req.query.p, 10) || 1));
@@ -1171,15 +1255,18 @@ module.exports = function (app, pool, dwnSpaceDir, path, fs, checkQuota) {
       var web = got[2] || { results: [], suggestions: [], answers: [], corrections: [] }, rW = web.results || [];
       if (!(web.suggestions || []).length) web.suggestions = (got[3] || []).filter(function (x) { return x.toLowerCase() !== q.toLowerCase(); }).slice(0, 8);
       var sites = []; try { sites = csSites(q, w, toks) || []; } catch (e) { sites = []; }
+      var imgP = (tab === "images" || tab === "all") ? cs5Img(q, tab === "images" ? pg : 1) : Promise.resolve([]);
       /* MILAN-CS4: on All, fetch a second page of web results and the site card with sitelinks at the same time */
       var x4 = tab === "all" ? await Promise.all([cs3Web(q, 2), cs4Site(q, sites, rW, toks).catch(function () { return null; })]) : [null, null];
       var site = x4[1], skip4 = {};
       if (site) { skip4[site.main.url] = 1; site.links.forEach(function (x) { skip4[x.url] = 1; }); }
       if (x4[0] && x4[0].results && x4[0].results.length) { var sn4 = {}; rW.forEach(function (x) { sn4[x.url] = 1; }); rW = rW.concat(x4[0].results.filter(function (x) { return !sn4[x.url]; })); }
       var rWa = cs4Diverse(rW.filter(function (x) { return !skip4[x.url]; }));
-      var cnt = { all: rW.length + rPg.length + rPe.length + rPo.length + rN.length + sites.length, web: rW.length, pages: rPg.length, people: rPe.length, posts: rPo.length, news: rN.length };
+      var imgs = await imgP;
+      var cnt = { all: rW.length + rPg.length + rPe.length + rPo.length + rN.length + sites.length, web: rW.length, images: imgs.length, pages: rPg.length, people: rPe.length, posts: rPo.length, news: rN.length };
       var ms = Date.now() - t0;
-      var h = '<div class="cx-wrap">' + cs2Form(q, tab)
+      var topH = '<div class="cx-wrap">' + cs2Form(q, tab) + '<div class="cx-bar" id="cxbar"></div><div id="cxr">';
+      var h = ''
         + '<nav class="cx-tabs">' + CS2_TABS.map(function (x) { return '<a class="cx-tab' + (x[0] === tab ? ' on' : '') + '" href="/search?q=' + encodeURIComponent(q) + (x[0] === "all" ? "" : "&t=" + x[0]) + '">' + x[1] + '<i>' + cnt[x[0]] + '</i></a>'; }).join("") + '</nav>'
         + '<p class="cx-meta">About ' + cnt[tab] + ' results &middot; ' + (ms / 1000).toFixed(2) + ' s &middot; searched ' + corp.dwns + ' decentralized web nodes</p>';
       h += cs3Extras(web, q);
@@ -1190,8 +1277,9 @@ module.exports = function (app, pool, dwnSpaceDir, path, fs, checkQuota) {
       if (tab === "all") {
         if (sites.length && !site) h += '<div class="cx-sec"><div class="cx-h">Websites</div>' + sites.slice(0, 3).map(function (d, i) { return cs2SiteR(d, i); }).join("") + '</div>';
         if (w && w.lead) h += '<div class="cx-sec"><div class="cx-res cx-ans"><span class="cx-src"><i class="cx-fav" style="background:linear-gradient(135deg,#64748B,#94A3B8)">W</i>Wikipedia</span><span class="cx-t">' + csEsc(w.title || q) + '</span><span class="cx-d">' + csSnip(w.lead, toks, 600) + '</span>' + (cs2Url(w.url) ? '<a class="cx-chip" style="margin-top:10px" href="' + csEsc(w.url) + '">Read on Wikipedia</a>' : '') + '</div></div>';
-        h += (site ? cs4SiteCard(site, toks) : "") + cs3WebSec(rWa.slice(0, 6), toks, "Web results") + sec("From MILAN", rPg, cs2PageR, 3, "pages") + sec("People", rPe, cs2PersonR, 3, "people") + sec("Posts from decentralized web nodes", rPo, cs2PostR, 4, "posts")
+        h += (site ? cs4SiteCard(site, toks) : "") + cs3WebSec(rWa.slice(0, 6), toks, "Web results") + cs5Strip(imgs, q) + sec("From MILAN", rPg, cs2PageR, 3, "pages") + sec("People", rPe, cs2PersonR, 3, "people") + sec("Posts from decentralized web nodes", rPo, cs2PostR, 4, "posts")
           + (rWa.length > 6 ? cs3WebSec(rWa.slice(6, 20), toks, "More from the web") + '<a class="cx-chip" href="/search?q=' + encodeURIComponent(q) + '&t=web">More web results</a>' : "") + sec("News and knowledge", rN, cs2NewsR, 5, "news");
+      } else if (tab === "images") { h += (imgs.length ? cs5Grid(imgs) : "") + cs3Pager(q, pg, imgs.length).replace(/&t=web&p=/g, "&t=images&p=");
       } else if (tab === "web") { h += cs3WebSec(rW, toks, "Web results") + cs3Pager(q, pg, rW.length); }
       else if (tab === "pages") h += sec("From MILAN", rPg, cs2PageR, 25, "");
       else if (tab === "people") h += sec("People", rPe, cs2PersonR, 25, "");
@@ -1200,7 +1288,9 @@ module.exports = function (app, pool, dwnSpaceDir, path, fs, checkQuota) {
       if (!cnt[tab] && !(tab === "all" && w && w.lead)) h += '<p class="cx-empty">Nothing in Chameleon&#39;s index matches yet. Try other words, or search the wider web below.</p>';
       h += cs3Related(web, q);
       h += '<div class="cx-sec"><div class="cx-h">Search the wider web</div><div class="cx-web"><a class="cx-chip" href="https://search.brave.com/search?q=' + encodeURIComponent(q) + '">Brave Search</a><a class="cx-chip" href="https://duckduckgo.com/?q=' + encodeURIComponent(q) + '">DuckDuckGo</a></div></div>';
-      h += stats + '</div>' + tail;
+      h += stats;
+      if (req.query.frag === "1") return res.type("html").send(h);
+      h = topH + h + '</div></div>' + tail;
       res.type("html").send(csPage(q + " - Chameleon Search", h));
     } catch (e) { console.error("chameleon search:", e.message); res.status(500).type("text/plain").send("Search failed. Please try again."); }
   });
