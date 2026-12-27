@@ -947,7 +947,7 @@ module.exports = function (app, pool, dwnSpaceDir, path, fs, checkQuota) {
   /* MILAN-CS2: Chameleon Search with a deeper index (MILAN pages, public posts from decentralized web nodes, public profiles, news and Wikipedia),
      BM25 ranking with highlighted snippets, tabs, live suggestions and source cards. Private and connections-only profiles are never indexed. */
   var CS2 = { pages: null, pagesAt: 0, people: null, names: {}, peopleAt: 0 };
-  var CS2_TABS = [["all", "All"], ["pages", "MILAN"], ["people", "People"], ["posts", "Posts"], ["news", "News"]];
+  var CS2_TABS = [["all", "All"], ["web", "Web"], ["pages", "MILAN"], ["people", "People"], ["posts", "Posts"], ["news", "News"]];
   var CS2_CHIPS = ["web5", "private browser", "decentralized web node", "hindi ai chatbot", "bitcoin price today", "best social media apps", "MILAN app", "digital identity DID"];
   var CS2_CSS = '.cx-wrap{max-width:820px;margin:0 auto;padding:18px 16px 40px}.cx-hero{text-align:center;padding:8vh 0 3vh}.cx-logo{font-size:clamp(34px,8vw,58px);font-weight:900;letter-spacing:-.02em;line-height:1.05}.cx-tagl{color:#9AA3BF;font-size:15px;margin-top:10px}'
     + '.cx-form{position:relative;margin:22px auto 0;max-width:680px}.cx-box{display:flex;align-items:center;gap:10px;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.12);border-radius:999px;padding:6px 6px 6px 18px;box-shadow:0 10px 40px rgba(124,58,237,.18);transition:border-color .2s,box-shadow .2s}'
@@ -1031,6 +1031,64 @@ module.exports = function (app, pool, dwnSpaceDir, path, fs, checkQuota) {
     var host = u.replace(/^https?:\/\/(www\.)?/, "").split("/")[0];
     return '<a class="cx-res" href="' + csEsc(u) + '"' + cs2D(i) + '><span class="cx-src"><i class="cx-fav" style="background:linear-gradient(135deg,#3B82F6,#22D3EE)">' + csEsc(host.charAt(0).toUpperCase()) + '</i>' + csEsc(host) + '</span><span class="cx-t">' + csEsc(d.title || d.name || host) + '</span></a>';
   }
+  /* MILAN-CS3: web results like a full search engine, from MILAN's own SearXNG on 127.0.0.1:8888 (never exposed to the internet).
+     Google, Bing and the other engines only ever see MILAN's server, never the person searching. Results are cached for 5 minutes. */
+  var CS3 = new Map();
+  function cs3Web(q, page) {
+    var key = page + "|" + q.toLowerCase(), hit = CS3.get(key);
+    if (hit && Date.now() - hit.at < 300000) return Promise.resolve(hit.v);
+    var empty = { results: [], suggestions: [], answers: [], corrections: [] };
+    return new Promise(function (ok) {
+      var done = false, fin = function (v) { if (done) return; done = true; if (v.results.length) { CS3.set(key, { at: Date.now(), v: v }); if (CS3.size > 500) CS3.delete(CS3.keys().next().value); } ok(v); };
+      var rq = require("http").get({ host: "127.0.0.1", port: 8888, path: "/search?format=json&safesearch=1&pageno=" + page + "&q=" + encodeURIComponent(q), headers: { "Accept": "application/json", "Accept-Language": "en-US,en;q=0.8", "User-Agent": "MILAN-Chameleon/1.0" }, timeout: 7000 }, function (r) {
+        var b = ""; r.setEncoding("utf8");
+        r.on("data", function (c) { if (b.length < 3000000) b += c; });
+        r.on("end", function () {
+          try {
+            var d = JSON.parse(b || "{}"), seen = {};
+            var res = (d.results || []).filter(function (x) { var u = cs2Url(x && x.url); if (!u || seen[u]) return false; seen[u] = 1; return true; }).slice(0, 30).map(function (x) {
+              return { url: x.url, title: String(x.title || ""), text: String(x.content || ""), at: String(x.publishedDate || "") };
+            });
+            fin({ results: res, suggestions: (d.suggestions || []).map(String).slice(0, 8),
+              answers: (d.answers || []).map(function (a) { return typeof a === "string" ? a : String((a && (a.answer || a.content)) || ""); }).filter(Boolean).slice(0, 2),
+              corrections: (d.corrections || []).map(String).slice(0, 1) });
+          } catch (e) { fin(empty); }
+        });
+      });
+      rq.on("timeout", function () { rq.destroy(); fin(empty); });
+      rq.on("error", function () { fin(empty); });
+    });
+  }
+  function cs3Host(u) { return String(u).replace(/^https?:\/\/(www\.)?/i, "").split(/[\/?#]/)[0]; }
+  function cs3Color(h) { var n = 0; for (var i = 0; i < h.length; i++) n = (n * 31 + h.charCodeAt(i)) >>> 0; return "hsl(" + (n % 360) + ",62%,52%)"; }
+  function cs3Crumb(u) {
+    try { var x = new URL(u), parts = x.pathname.split("/").filter(Boolean).slice(0, 3).map(function (s) { return csEsc(decodeURIComponent(s).slice(0, 28)); }); return csEsc(cs3Host(u)) + (parts.length ? " &rsaquo; " + parts.join(" &rsaquo; ") : ""); }
+    catch (e) { return csEsc(cs3Host(u)); }
+  }
+  function cs3WebR(x, toks, i) {
+    var h = cs3Host(x.url), dt = /^\d{4}-\d{2}-\d{2}/.test(x.at) ? x.at.slice(0, 10) : "";
+    return '<a class="cx-res cx-webr" href="' + csEsc(x.url) + '"' + cs2D(i) + '><span class="cx-src"><i class="cx-fav" style="background:' + cs3Color(h) + '">' + csEsc((h.charAt(0) || "w").toUpperCase()) + '</i><span class="cx-crumb">' + cs3Crumb(x.url) + '</span></span>'
+      + '<span class="cx-t cx-wt">' + csEsc(x.title || h) + '</span>' + (x.text ? '<span class="cx-d">' + (dt ? '<b class="cx-dt">' + dt + '</b> &mdash; ' : '') + csSnip(x.text, toks, 230) + '</span>' : '') + '</a>';
+  }
+  function cs3WebSec(arr, toks, title) { if (!arr.length) return ""; return '<div class="cx-sec"><div class="cx-h">' + title + '</div>' + arr.map(function (x, i) { return cs3WebR(x, toks, i); }).join("") + '</div>'; }
+  function cs3Extras(web, q) {
+    var h = "", c = (web.corrections || [])[0];
+    if (c && c.toLowerCase() !== q.toLowerCase()) h += '<p class="cx-fix">Did you mean <a href="/search?q=' + encodeURIComponent(c) + '">' + csEsc(c) + '</a>?</p>';
+    (web.answers || []).forEach(function (a) { h += '<div class="cx-sec"><div class="cx-res cx-ans"><span class="cx-src"><i class="cx-fav">A</i>Answer</span><span class="cx-t">' + csEsc(a) + '</span></div></div>'; });
+    return h;
+  }
+  function cs3Related(web, q) {
+    var s = (web.suggestions || []).filter(function (x) { return x && x.toLowerCase() !== q.toLowerCase(); }); if (!s.length) return "";
+    return '<div class="cx-sec"><div class="cx-h">Related searches</div><div class="cx-rel">' + s.map(function (x) { return '<a class="cx-relc" href="/search?q=' + encodeURIComponent(x) + '"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#A78BFA" stroke-width="2.4" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>' + csEsc(x) + '</a>'; }).join("") + '</div></div>';
+  }
+  function cs3Pager(q, pg, n) {
+    var b = '/search?q=' + encodeURIComponent(q) + '&t=web&p=';
+    return '<div class="cx-pager">' + (pg > 1 ? '<a class="cx-chip" href="' + b + (pg - 1) + '">&larr; Previous</a>' : '') + '<span class="cx-pn">Page ' + pg + '</span>' + (n >= 8 && pg < 10 ? '<a class="cx-chip" href="' + b + (pg + 1) + '">Next &rarr;</a>' : '') + '</div>';
+  }
+  var CS3_CSS = '.cx-webr .cx-src{flex-wrap:nowrap}.cx-crumb{color:#AEB6CE;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}.cx-wt{color:#A5B4FC}a.cx-webr:hover .cx-wt{text-decoration:underline}.cx-dt{color:#8A93AE;font-weight:500}'
+    + '.cx-fix{margin:8px 0 4px;color:#C9CFE3;font-size:15px}.cx-fix a{color:#A5B4FC;font-weight:700;font-style:italic}'
+    + '.cx-rel{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:8px}.cx-relc{display:flex;align-items:center;gap:10px;padding:11px 14px;border-radius:14px;background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.08);color:#E8EAF2;text-decoration:none;font-size:14px}.cx-relc:hover{border-color:#8B5CF6}'
+    + '.cx-pager{display:flex;align-items:center;justify-content:center;gap:12px;margin:18px 0}.cx-pn{color:#8A93AE;font-size:13px}';
   app.get("/search/suggest", function (req, res) {
     res.set({ "Cache-Control": "no-store, private", "X-Robots-Tag": "noindex, nofollow" });
     var q = String(req.query.q || "").toLowerCase().replace(/\s+/g, " ").trim().slice(0, 60); if (q.length < 2) return res.json([]);
@@ -1048,8 +1106,8 @@ module.exports = function (app, pool, dwnSpaceDir, path, fs, checkQuota) {
     var tab = String(req.query.t || "all"); if (!CS2_TABS.some(function (x) { return x[0] === tab; })) tab = "all";
     try {
       var corp = await csCorpus(), pages = cs2Pages(), people = await cs2People();
-      var stats = '<p class="cx-stats">Index: <b>' + pages.length + '</b> MILAN pages &middot; <b>' + corp.docs.length + '</b> public posts from <b>' + corp.dwns + '</b> decentralized web nodes &middot; <b>' + people.length + '</b> public profiles</p>';
-      var tail = '<style>' + CS2_CSS + '</style><script>' + CS2_JS + '</script>';
+      var stats = '<p class="cx-stats">Index: <b>' + pages.length + '</b> MILAN pages &middot; <b>' + corp.docs.length + '</b> public posts from <b>' + corp.dwns + '</b> decentralized web nodes &middot; <b>' + people.length + '</b> public profiles &middot; live web results from MILAN&#39;s own private metasearch</p>';
+      var tail = '<style>' + CS2_CSS + CS3_CSS + '</style><script>' + CS2_JS + '</script>';
       if (!q) {
         var lt = []; try { lt = (await csLatest()) || []; } catch (e) { lt = []; }
         var h0 = '<div class="cx-wrap"><section class="cx-hero"><div class="cx-logo"><span class="w">Chameleon</span> <span class="grad">Search</span></div><p class="cx-tagl">One search across MILAN pages, public posts in decentralized web nodes, people and the news.</p>' + cs2Form("", "all") + stats
@@ -1058,14 +1116,17 @@ module.exports = function (app, pool, dwnSpaceDir, path, fs, checkQuota) {
         return res.type("html").send(csPage("Chameleon Search", h0 + '</div>' + tail));
       }
       var toks = csTok(q).filter(function (x, i, a) { return a.indexOf(x) === i && ["amp", "quot", "lt", "gt", "mark", "39"].indexOf(x) < 0; }).slice(0, 12);
-      var got = await Promise.all([csNews(toks), csWiki(q)]);
+      var pg = Math.max(1, Math.min(10, parseInt(req.query.p, 10) || 1));
+      var got = await Promise.all([csNews(toks), csWiki(q), cs3Web(q, tab === "web" ? pg : 1)]);
       var rPg = csRank(pages, toks), rPe = csRank(people, toks), rPo = csRank(corp.docs, toks), rN = csRank(got[0] || [], toks), w = got[1];
+      var web = got[2] || { results: [], suggestions: [], answers: [], corrections: [] }, rW = web.results || [];
       var sites = []; try { sites = csSites(q, w, toks) || []; } catch (e) { sites = []; }
-      var cnt = { all: rPg.length + rPe.length + rPo.length + rN.length + sites.length, pages: rPg.length, people: rPe.length, posts: rPo.length, news: rN.length };
+      var cnt = { all: rW.length + rPg.length + rPe.length + rPo.length + rN.length + sites.length, web: rW.length, pages: rPg.length, people: rPe.length, posts: rPo.length, news: rN.length };
       var ms = Date.now() - t0;
       var h = '<div class="cx-wrap">' + cs2Form(q, tab)
         + '<nav class="cx-tabs">' + CS2_TABS.map(function (x) { return '<a class="cx-tab' + (x[0] === tab ? ' on' : '') + '" href="/search?q=' + encodeURIComponent(q) + (x[0] === "all" ? "" : "&t=" + x[0]) + '">' + x[1] + '<i>' + cnt[x[0]] + '</i></a>'; }).join("") + '</nav>'
         + '<p class="cx-meta">About ' + cnt[tab] + ' results &middot; ' + (ms / 1000).toFixed(2) + ' s &middot; searched ' + corp.dwns + ' decentralized web nodes</p>';
+      h += cs3Extras(web, q);
       var sec = function (title, arr, fn, n, more) {
         if (!arr.length) return "";
         return '<div class="cx-sec"><div class="cx-h">' + title + '</div>' + arr.slice(0, n).map(function (x, i) { return fn(x, toks, i); }).join("") + (more && arr.length > n ? '<a class="cx-chip" href="/search?q=' + encodeURIComponent(q) + '&t=' + more + '">See all ' + arr.length + '</a>' : '') + '</div>';
@@ -1073,12 +1134,15 @@ module.exports = function (app, pool, dwnSpaceDir, path, fs, checkQuota) {
       if (tab === "all") {
         if (sites.length) h += '<div class="cx-sec"><div class="cx-h">Websites</div>' + sites.slice(0, 3).map(function (d, i) { return cs2SiteR(d, i); }).join("") + '</div>';
         if (w && w.lead) h += '<div class="cx-sec"><div class="cx-res cx-ans"><span class="cx-src"><i class="cx-fav" style="background:linear-gradient(135deg,#64748B,#94A3B8)">W</i>Wikipedia</span><span class="cx-t">' + csEsc(w.title || q) + '</span><span class="cx-d">' + csSnip(w.lead, toks, 600) + '</span>' + (cs2Url(w.url) ? '<a class="cx-chip" style="margin-top:10px" href="' + csEsc(w.url) + '">Read on Wikipedia</a>' : '') + '</div></div>';
-        h += sec("From MILAN", rPg, cs2PageR, 3, "pages") + sec("People", rPe, cs2PersonR, 3, "people") + sec("Posts from decentralized web nodes", rPo, cs2PostR, 4, "posts") + sec("News and knowledge", rN, cs2NewsR, 5, "news");
-      } else if (tab === "pages") h += sec("From MILAN", rPg, cs2PageR, 25, "");
+        h += cs3WebSec(rW.slice(0, 5), toks, "Web results") + sec("From MILAN", rPg, cs2PageR, 3, "pages") + sec("People", rPe, cs2PersonR, 3, "people") + sec("Posts from decentralized web nodes", rPo, cs2PostR, 4, "posts")
+          + (rW.length > 5 ? cs3WebSec(rW.slice(5, 12), toks, "More from the web") + '<a class="cx-chip" href="/search?q=' + encodeURIComponent(q) + '&t=web">More web results</a>' : "") + sec("News and knowledge", rN, cs2NewsR, 5, "news");
+      } else if (tab === "web") { h += cs3WebSec(rW, toks, "Web results") + cs3Pager(q, pg, rW.length); }
+      else if (tab === "pages") h += sec("From MILAN", rPg, cs2PageR, 25, "");
       else if (tab === "people") h += sec("People", rPe, cs2PersonR, 25, "");
       else if (tab === "posts") h += sec("Posts from decentralized web nodes", rPo, cs2PostR, 25, "");
       else h += sec("News and knowledge", rN, cs2NewsR, 20, "");
       if (!cnt[tab] && !(tab === "all" && w && w.lead)) h += '<p class="cx-empty">Nothing in Chameleon&#39;s index matches yet. Try other words, or search the wider web below.</p>';
+      h += cs3Related(web, q);
       h += '<div class="cx-sec"><div class="cx-h">Search the wider web</div><div class="cx-web"><a class="cx-chip" href="https://search.brave.com/search?q=' + encodeURIComponent(q) + '">Brave Search</a><a class="cx-chip" href="https://duckduckgo.com/?q=' + encodeURIComponent(q) + '">DuckDuckGo</a></div></div>';
       h += stats + '</div>' + tail;
       res.type("html").send(csPage(q + " - Chameleon Search", h));
