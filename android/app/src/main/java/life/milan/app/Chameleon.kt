@@ -326,7 +326,7 @@ fun ChameleonScreen(onClose: () -> Unit) {
         val u = chamUrl(raw, cfg.engine) ?: return
         focus.clearFocus(); editing = false
         val t = active
-        t.url = u; t.showHome = false; input = u
+        t.url = u; t.showHome = false; input = chamShown(u)
         t.web?.loadUrl(u)
     }
     fun newTab(incognito: Boolean) {
@@ -400,7 +400,7 @@ fun ChameleonScreen(onClose: () -> Unit) {
     }
     DisposableEffect(Unit) { onDispose { tts?.stop(); tts?.shutdown() } }
 
-    LaunchedEffect(active.id, active.url, active.showHome) { if (!editing) input = if (active.showHome) "" else active.url }
+    LaunchedEffect(active.id, active.url, active.showHome) { if (!editing) input = if (active.showHome) "" else chamShown(active.url) }
     LaunchedEffect(full) {
         val act = ctx.findActivity() ?: return@LaunchedEffect
         val c = WindowCompat.getInsetsController(act.window, view)
@@ -489,7 +489,7 @@ fun ChameleonScreen(onClose: () -> Unit) {
                 IconButton(onClick = { w?.goBack() }, enabled = onPage && active.canBack) { Icon(Icons.Rounded.ArrowBack, contentDescription = "Back", tint = if (onPage && active.canBack) Color.White else MT.c(0x44FFFFFF)) }
                 IconButton(onClick = { w?.goForward() }, enabled = onPage && active.canFwd) { Icon(Icons.Rounded.ArrowForward, contentDescription = "Forward", tint = if (onPage && active.canFwd) Color.White else MT.c(0x44FFFFFF)) }
                 IconButton(onClick = { if (loading) w?.stopLoading() else w?.reload() }, enabled = onPage) { Icon(if (loading) Icons.Rounded.Close else Icons.Rounded.Refresh, contentDescription = if (loading) "Stop" else "Refresh", tint = if (onPage) Color.White else MT.c(0x44FFFFFF)) }
-                IconButton(onClick = { active.showHome = true; findOpen = false }) { Icon(Icons.Rounded.Home, contentDescription = "Home", tint = MT.fg) }
+                IconButton(onClick = { findOpen = false; active.showHome = false; active.url = CS_HOME; active.web?.loadUrl(CS_HOME) }) { Icon(Icons.Rounded.Home, contentDescription = "Home", tint = MT.fg) }
                 IconButton(onClick = { newTab(false) }) { Icon(Icons.Rounded.Add, contentDescription = "New tab", tint = MT.fg) }
             }
         }
@@ -766,6 +766,15 @@ private fun ChamHistory(onOpen: (String) -> Unit, onClose: () -> Unit) {
 
 /* MILAN-CHAMELEON-HOME: Chameleon opens on Chameleon Search, and every new tab starts there. */
 private const val CS_HOME = "https://milanlife.in/search"
+
+/* MILAN-CHAMELEON-OMNIBOX: on Chameleon Search the omnibox stays empty, and on a results page it shows only what was searched */
+private fun chamShown(u: String): String {
+    if (u.isEmpty()) return ""
+    val b = u.substringBefore('#')
+    if (b == CS_HOME || b == "$CS_HOME/" || b == "$CS_HOME?") return ""
+    if (b.startsWith("$CS_HOME?")) return try { android.net.Uri.parse(b).getQueryParameter("q")?.trim().orEmpty() } catch (e: Exception) { "" }
+    return u
+}
 
 /* MILAN-CHAMELEON-ENGINE-HOME: the page that opens when someone picks a search engine in Chameleon settings. */
 private fun chamHomeOf(engine: String): String = when (engine) {

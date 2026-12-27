@@ -1059,6 +1059,19 @@ module.exports = function (app, pool, dwnSpaceDir, path, fs, checkQuota) {
       rq.on("error", function () { fin(empty); });
     });
   }
+  /* MILAN-CS3-AUTO: search suggestions from SearXNG's autocompleter, again only from MILAN's server */
+  function cs3Auto(q) {
+    return new Promise(function (ok) {
+      var done = false, fin = function (v) { if (!done) { done = true; ok(v); } };
+      var rq = require("http").get({ host: "127.0.0.1", port: 8888, path: "/autocompleter?q=" + encodeURIComponent(q), headers: { "Accept": "application/json" }, timeout: 2500 }, function (r) {
+        var b = ""; r.setEncoding("utf8");
+        r.on("data", function (c) { if (b.length < 100000) b += c; });
+        r.on("end", function () { try { var d = JSON.parse(b || "[]"), a = Array.isArray(d) && Array.isArray(d[1]) ? d[1] : (Array.isArray(d) ? d : []); fin(a.map(String).filter(Boolean).slice(0, 10)); } catch (e) { fin([]); } });
+      });
+      rq.on("timeout", function () { rq.destroy(); fin([]); });
+      rq.on("error", function () { fin([]); });
+    });
+  }
   function cs3Host(u) { return String(u).replace(/^https?:\/\/(www\.)?/i, "").split(/[\/?#]/)[0]; }
   function cs3Color(h) { var n = 0; for (var i = 0; i < h.length; i++) n = (n * 31 + h.charCodeAt(i)) >>> 0; return "hsl(" + (n % 360) + ",62%,52%)"; }
   function cs3Crumb(u) {
@@ -1089,13 +1102,14 @@ module.exports = function (app, pool, dwnSpaceDir, path, fs, checkQuota) {
     + '.cx-fix{margin:8px 0 4px;color:#C9CFE3;font-size:15px}.cx-fix a{color:#A5B4FC;font-weight:700;font-style:italic}'
     + '.cx-rel{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:8px}.cx-relc{display:flex;align-items:center;gap:10px;padding:11px 14px;border-radius:14px;background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.08);color:#E8EAF2;text-decoration:none;font-size:14px}.cx-relc:hover{border-color:#8B5CF6}'
     + '.cx-pager{display:flex;align-items:center;justify-content:center;gap:12px;margin:18px 0}.cx-pn{color:#8A93AE;font-size:13px}';
-  app.get("/search/suggest", function (req, res) {
+  app.get("/search/suggest", async function (req, res) {
     res.set({ "Cache-Control": "no-store, private", "X-Robots-Tag": "noindex, nofollow" });
     var q = String(req.query.q || "").toLowerCase().replace(/\s+/g, " ").trim().slice(0, 60); if (q.length < 2) return res.json([]);
     var seen = {}, out = [];
     try { cs2Pages().forEach(function (pg) { var l = pg.title.toLowerCase(); if ((l.indexOf(q) === 0 || l.indexOf(" " + q) > -1) && !seen[l]) { seen[l] = 1; out.push(pg.title); } }); } catch (e) { }
     try { Object.keys(CS_SITES || {}).forEach(function (k) { if (k.indexOf(q) === 0 && !seen[k]) { seen[k] = 1; out.push(k); } }); } catch (e) { }
     CS2_CHIPS.forEach(function (c) { var l = c.toLowerCase(); if (l.indexOf(q) === 0 && !seen[l]) { seen[l] = 1; out.push(c); } });
+    if (out.length < 8) { try { (await cs3Auto(q)).forEach(function (x) { var l = x.toLowerCase(); if (!seen[l]) { seen[l] = 1; out.push(x); } }); } catch (e) { } }
     res.json(out.slice(0, 8));
   });
   app.get("/search", async function (req, res) {
@@ -1117,9 +1131,10 @@ module.exports = function (app, pool, dwnSpaceDir, path, fs, checkQuota) {
       }
       var toks = csTok(q).filter(function (x, i, a) { return a.indexOf(x) === i && ["amp", "quot", "lt", "gt", "mark", "39"].indexOf(x) < 0; }).slice(0, 12);
       var pg = Math.max(1, Math.min(10, parseInt(req.query.p, 10) || 1));
-      var got = await Promise.all([csNews(toks), csWiki(q), cs3Web(q, tab === "web" ? pg : 1)]);
+      var got = await Promise.all([csNews(toks), csWiki(q), cs3Web(q, tab === "web" ? pg : 1), cs3Auto(q)]);
       var rPg = csRank(pages, toks), rPe = csRank(people, toks), rPo = csRank(corp.docs, toks), rN = csRank(got[0] || [], toks), w = got[1];
       var web = got[2] || { results: [], suggestions: [], answers: [], corrections: [] }, rW = web.results || [];
+      if (!(web.suggestions || []).length) web.suggestions = (got[3] || []).filter(function (x) { return x.toLowerCase() !== q.toLowerCase(); }).slice(0, 8);
       var sites = []; try { sites = csSites(q, w, toks) || []; } catch (e) { sites = []; }
       var cnt = { all: rW.length + rPg.length + rPe.length + rPo.length + rN.length + sites.length, web: rW.length, pages: rPg.length, people: rPe.length, posts: rPo.length, news: rN.length };
       var ms = Date.now() - t0;
