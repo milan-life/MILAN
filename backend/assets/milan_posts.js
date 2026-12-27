@@ -994,7 +994,9 @@ module.exports = function (app, pool, dwnSpaceDir, path, fs, checkQuota) {
         } catch (e) { }
       });
     } catch (e) { console.error("cs pages:", e.message); }
-    CS2.pages = out; CS2.pagesAt = Date.now(); return out;
+    var ncd = 0;
+    try { (app.locals.milanCryptoDocs ? app.locals.milanCryptoDocs() : []).forEach(function (d) { ncd++; out.push({ kind: "page", url: "https://milanlife.in/" + d.slug, slug: d.slug, title: d.title, desc: d.desc, body: d.body, text: (d.title + " ").repeat(3) + (d.desc + " ").repeat(2) + d.body }); }); } catch (e) { console.error("cs crypto:", e.message); }
+    CS2.pages = out; CS2.pagesAt = Date.now() - (ncd ? 0 : 540000); return out;
   }
   async function cs2People() {
     if (CS2.people && Date.now() - CS2.peopleAt < 120000) return CS2.people;

@@ -156,6 +156,12 @@ module.exports = function (app, ctx) {
   function cpSlug(f) { return f[1].toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") + "-price"; }
   var CP_BY = {}; FEEDS.forEach(function (f) { CP_BY[cpSlug(f)] = f; });
   app.locals.milanCryptoPaths = function () { return ["crypto"].concat(Object.keys(CP_BY).filter(function (s) { return live[CP_BY[s][0]]; }).map(function (s) { return "crypto/" + s; })); };
+  app.locals.milanCryptoDocs = function () {
+    var on = FEEDS.filter(function (f) { return live[f[0]]; });
+    var out = on.map(function (f) { var info = CP_INFO[f[0]] || (f[1] + " is a cryptocurrency."); return { slug: "crypto/" + cpSlug(f), title: f[1] + " price today", desc: "Live " + f[1] + " (" + f[0] + ") price in USD with 24-hour change, read from a Chainlink price feed on Ethereum. " + info, body: f[1] + " " + f[0] + " price today, live price, 24 hour change, price chart, Chainlink on-chain price feed on Ethereum. " + info }; });
+    if (on.length) out.push({ slug: "crypto", title: "Live crypto prices today, read from the blockchain", desc: "Live prices for Bitcoin, Ethereum and " + Math.max(0, on.length - 2) + " more coins, read straight from Chainlink price feeds on Ethereum, with a free price API.", body: "live crypto prices today " + on.map(function (f) { return f[1] + " " + f[0]; }).join(" ") + " Chainlink on-chain price feeds Ethereum free crypto price API" });
+    return out;
+  };
   function cpEsc(x) { return String(x).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
   function cpFmt(p) { var d = p >= 1 ? 2 : p >= 0.01 ? 4 : 6; return "$" + Number(p).toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d }); }
   function cpChg(s) { var l = live[s], r = ref[s]; return l && r && r.price ? (l.price - r.price) / r.price * 100 : null; }
