@@ -47,10 +47,13 @@ object Api {
     private val http = OkHttpClient.Builder().connectTimeout(15, TimeUnit.SECONDS).readTimeout(90, TimeUnit.SECONDS).build()
     private val jsonType = "application/json; charset=utf-8".toMediaType()
     var token: String = ""
+    /* MILAN-INSTANT-FEED: last feed saved per signed-in account */
+    private var feedDir: java.io.File? = null
+    private fun feedFile(scope: String): java.io.File? = feedDir?.let { java.io.File(it, "feed_" + scope + "_" + Integer.toHexString(token.hashCode()) + ".json") }
 
-    fun load(ctx: Context) { token = ctx.getSharedPreferences("milan", Context.MODE_PRIVATE).getString("token", "") ?: "" }
+    fun load(ctx: Context) { token = ctx.getSharedPreferences("milan", Context.MODE_PRIVATE).getString("token", "") ?: ""; feedDir = ctx.filesDir }
     private val DEV_NAME: String by lazy { (android.os.Build.MANUFACTURER.replaceFirstChar { it.uppercase() } + " " + android.os.Build.MODEL).filter { it.code in 32..126 }.take(60).trim() }
-    fun save(ctx: Context, t: String) { token = t; ctx.getSharedPreferences("milan", Context.MODE_PRIVATE).edit().putString("token", t).apply() }
+    fun save(ctx: Context, t: String) { if (t != token) { try { ctx.filesDir.listFiles()?.filter { it.name.startsWith("feed_") }?.forEach { it.delete() } } catch (e: Exception) { } }; feedDir = ctx.filesDir; token = t; ctx.getSharedPreferences("milan", Context.MODE_PRIVATE).edit().putString("token", t).apply() }
     private fun enc(s: String): String = URLEncoder.encode(s, "UTF-8")
 
     private suspend fun call(path: String, method: String = "GET", body: JSONObject? = null, auth: Boolean = true): String =
@@ -86,9 +89,16 @@ object Api {
     }
 
     suspend fun posts(scope: String, limit: Int = 30): List<Post> {
-        val a = JSONObject(call("/api/posts?scope=$scope&limit=$limit")).optJSONArray("items") ?: JSONArray()
+        val raw = call("/api/posts?scope=$scope&limit=$limit")
+        val a = JSONObject(raw).optJSONArray("items") ?: JSONArray()
+        if ((scope == "home" || scope == "public") && limit == 30 && token.isNotEmpty()) withContext(Dispatchers.IO) { try { feedFile(scope)?.writeText(raw) } catch (e: Exception) { } }
         return (0 until a.length()).map { parsePost(a.getJSONObject(it)) }
     }
+
+    fun cachedPosts(scope: String): List<Post> = try {
+        val f = feedFile(scope)
+        if (token.isEmpty() || f == null || !f.exists()) emptyList() else { val a = JSONObject(f.readText()).optJSONArray("items") ?: JSONArray(); (0 until a.length()).map { parsePost(a.getJSONObject(it)) } }
+    } catch (e: Exception) { emptyList() }
 
     private fun parsePost(p: JSONObject): Post {
         p.optJSONObject("song")?.let { sg -> SongSrc.put(p.optString("id"), sg.optString("src")) }

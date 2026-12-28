@@ -124,14 +124,20 @@ fun HomeFeed(active: Boolean, onAuthFail: () -> Unit) {
         onDispose { owner.lifecycle.removeObserver(obs) }
     }
     LaunchedEffect(FeedNav.refresh.intValue, RefreshNav.tick.intValue) {
+        fun shape(l: List<Post>) = l.distinctBy { it.id }
+            .filter { !it.story && !it.id.startsWith("cv_") && it.ytId.isEmpty() && (it.isVideo || it.isImage) }
+            .sortedByDescending { it.createdAt }
+        /* MILAN-INSTANT-FEED: show the last saved feed at once, then replace it with the fresh one */
+        if (feed.isEmpty()) {
+            val c = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { shape(Api.cachedPosts("home") + Api.cachedPosts("public")) }
+            if (c.isNotEmpty() && feed.isEmpty()) { feed = c; loaded = true }
+        }
         try {
             val home = try { Api.posts("home", 30) } catch (e: AuthException) { throw e } catch (e: Exception) { emptyList() }
             val pub = Api.posts("public", 30)
-            feed = (home + pub).distinctBy { it.id }
-                .filter { !it.story && !it.id.startsWith("cv_") && it.ytId.isEmpty() && (it.isVideo || it.isImage) }
-                .sortedByDescending { it.createdAt }
+            feed = shape(home + pub)
             err = ""
-        } catch (e: AuthException) { onAuthFail() } catch (e: Exception) { err = niceErr(e, "Could not load posts.") }
+        } catch (e: AuthException) { onAuthFail() } catch (e: Exception) { if (feed.isEmpty()) err = niceErr(e, "Could not load posts.") }
         loaded = true
         try { following = Api.followingSet() } catch (e: Exception) { }
     }
