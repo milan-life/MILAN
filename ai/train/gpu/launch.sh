@@ -53,7 +53,8 @@ ssh $SSHO ubuntu@$IP 'sudo mkdir -p /data && sudo chown ubuntu:ubuntu /data && m
 tar -C ai/train --exclude=results -czf - gpu eval | ssh $SSHO ubuntu@$IP 'tar -xzf - -C ~/train'
 echo "$LC" | ssh $SSHO ubuntu@$IP 'cat > ~/train/llama_commit'
 echo "$HRS" | ssh $SSHO ubuntu@$IP 'cat > ~/train/hours'
-ssh -n -i $PEM $SRV 'cat ~/MILAN/ai/models/fortloom-v1/train-data.jsonl 2>/dev/null' | ssh $SSHO ubuntu@$IP 'cat > ~/train/prev.jsonl'
+if [ -s ai/train/prev.jsonl ]; then ssh $SSHO ubuntu@$IP 'cat > ~/train/prev.jsonl' < ai/train/prev.jsonl
+else ssh -n -i $PEM $SRV 'cat ~/MILAN/ai/models/fortloom-v1/train-data.jsonl 2>/dev/null' | ssh $SSHO ubuntu@$IP 'cat > ~/train/prev.jsonl'; fi
 echo "hard limit: $HRS h | previous training examples sent: $(ssh $SSHO ubuntu@$IP 'wc -l < ~/train/prev.jsonl')"
 ssh $SSHO ubuntu@$IP 'setsid nohup bash ~/train/gpu/run.sh > /dev/null 2>&1 < /dev/null &'
 sleep 25; ssh $SSHO ubuntu@$IP 'echo "GPU: $(nvidia-smi --query-gpu=name --format=csv,noheader)"; echo "step: $(cat /data/STEP 2>/dev/null)"'
