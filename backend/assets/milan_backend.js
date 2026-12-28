@@ -1045,8 +1045,9 @@ app.post("/api/tv/approve", async function (req, res) {
     var v = __tvCodes.get(code);
     if (raw.length !== 6 || !v || v.exp < now) return res.status(404).json({ error: "This code is not valid or has expired. Check the code on your TV." });
     if (v.token) return res.status(409).json({ error: "This code was already used." });
-    if (!me.id || !me.did || !me.space_id) return res.status(400).json({ error: "Please sign in again on this phone." });
-    v.token = mintToken({ id: me.id, email: me.email, did: me.did, space_id: me.space_id }, req, "tv");
+    var u = ((await pool.execute("SELECT id, email, did, space_id FROM users WHERE id = ? LIMIT 1", [me.id]))[0] || [])[0];
+    if (!u || !u.id || !u.did || !u.space_id) return res.status(400).json({ error: "Please sign in again on this phone." });
+    v.token = mintToken({ id: u.id, email: u.email, did: u.did, space_id: u.space_id }, req, "tv");
     res.json({ ok: true, message: "Your TV is now signed in." });
   } catch (e) { console.error("tv approve:", e.message); if (!res.headersSent) res.status(500).json({ error: "Could not approve the TV." }); }
 });
