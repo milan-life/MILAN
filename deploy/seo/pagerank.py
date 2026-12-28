@@ -33,15 +33,14 @@ for p in nodes:
         else: broken[q] += 1
     out[p] = links
 N = len(nodes); d = 0.85; pr = {p: 1.0 / N for p in nodes}; it = 0
+inl = collections.defaultdict(list)
+for p in nodes:
+    for q in out[p]: inl[q].append(p)
 for it in range(1, 201):
-    dang = sum(pr[p] for p in nodes if not out[p])
-    new = {p: (1 - d) / N + d * dang / N for p in nodes}
-    for p in nodes:
-        if out[p]:
-            s = d * pr[p] / len(out[p])
-            for q in out[p]: new[q] += s
-    diff = sum(abs(new[p] - pr[p]) for p in nodes); pr = new
-    if diff < 1e-12: break
+    prev = dict(pr); dang = sum(pr[p] for p in nodes if not out[p])
+    for q in nodes: pr[q] = (1 - d) / N + d * (dang / N + sum(pr[p] / len(out[p]) for p in inl[q]))
+    z = sum(pr.values()); pr = {p: v / z for p, v in pr.items()}
+    if sum(abs(pr[p] - prev[p]) for p in nodes) < 1e-12: break
 indeg = collections.Counter(q for p in nodes for q in out[p])
 dep = {'/': 0}; dq = collections.deque(['/'])
 while dq:
@@ -54,7 +53,7 @@ coin = [p for p in nodes if p.startswith('/crypto/')]
 lang = [p for p in nodes if re.match(r'^/[a-z]{2}-', p)]
 edges = sum(len(v) for v in out.values())
 row = lambda p: '  %5s in:%-3d depth:%-2s %s' % (sc(p), indeg[p], dep.get(p, '-'), p)
-print('pages: %d (crypto %d, languages %d) | internal links: %d | converged in %d steps' % (N, len(coin), len(lang), edges, it))
+print('pages: %d (crypto %d, languages %d) | internal links: %d | Gauss-Seidel converged in %d steps' % (N, len(coin), len(lang), edges, it))
 print('== TOP 5')
 for p in rank[:5]: print(row(p))
 print('== WEAKEST 6 (crypto coins not counted)')
