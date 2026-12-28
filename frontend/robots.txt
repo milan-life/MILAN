@@ -3,6 +3,7 @@ Crawl-delay: 10
 
 User-agent: *
 Allow: /
+Disallow: /live/
 
 Sitemap: https://milanlife.in/sitemap-pages.xml
 Sitemap: https://milanlife.in/sitemap.xml

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Tell IndexNow search engines (Bing, Yandex and others) which MILAN pages changed.
-  python3 backend/tools/indexnow.py              every URL in sitemap.xml, sitemap-pages.xml and sitemap-cities.xml
+  python3 backend/tools/indexnow.py              every URL in sitemap.xml and sitemap-pages.xml (city and live pages are noindex)
   python3 backend/tools/indexnow.py URL [URL ...] only these URLs
 Google does not use IndexNow; it reads the sitemaps through Search Console."""
 import os, re, sys, json, glob, urllib.request, xml.etree.ElementTree as ET
@@ -13,7 +13,7 @@ def key():
     sys.exit('no IndexNow key file in frontend/')
 def sitemap_urls():
     out = []
-    for sm in ('/sitemap.xml', '/sitemap-pages.xml', '/sitemap-cities.xml'):
+    for sm in ('/sitemap.xml', '/sitemap-pages.xml'):
         with urllib.request.urlopen(urllib.request.Request(SITE + sm, headers={'User-Agent': 'MILAN-IndexNow'}), timeout=30) as r:
             out += [u.findtext(NS + 'loc').strip() for u in ET.fromstring(r.read()).findall(NS + 'url')]
     return list(dict.fromkeys(out))

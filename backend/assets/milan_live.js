@@ -78,7 +78,7 @@ async function harvest(pool) {
     }
   } catch (e) { console.error("[live] topic", f.slug, e.message); } }
   await pool.query("DELETE FROM live_rooms WHERE last_seen < NOW() - INTERVAL " + KEEP_DAYS + " DAY");
-  if (added.length) await indexNow(added.concat([BASE + "/live"]));
+  /* MILAN-LIVE-NOSEARCH: rooms are noindex, so they are not sent to IndexNow */
   state = { at: new Date().toISOString(), countries: read, topics: found.size, fresh: added.length };
   console.log("[live] read", read, "countries,", found.size, "topics,", added.length, "new rooms");
 }
@@ -111,7 +111,7 @@ async function ytHarvest(pool) {
       added.push(BASE + "/live/" + encodeURIComponent(slug));
     }
   } catch (e) { console.error("[live] video", f.id, e.message); } }
-  if (added.length) await indexNow(added);
+  /* MILAN-LIVE-NOSEARCH: rooms are noindex, so they are not sent to IndexNow */
   ytState = { at: new Date().toISOString(), countries: read, videos: found.size, fresh: added.length };
   console.log("[live] YouTube: read", read, "countries,", found.size, "videos,", added.length, "new rooms");
 }
@@ -177,7 +177,7 @@ const CLIENT_ROOM = `(function(){var b=document.getElementById('cp');if(!b)retur
 function codes(geos, max) { const g = String(geos || "").split(",").filter(Boolean); return g.slice(0, max).map((x) => '<span class="cc" title="' + esc(GEOS[x] || x) + '">' + esc(x) + "</span>").join("") + (g.length > max ? '<span class="cc">+' + (g.length - max) + "</span>" : ""); }
 function ago(t) { const m = Math.max(1, Math.round((Date.now() - new Date(t).getTime()) / 60000)); return isNaN(m) ? "recently" : m < 60 ? m + " min ago" : Math.round(m / 60) + " h ago"; }
 function shell(o) {
-  return '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#050b1f"><title>' + esc(o.title) + '</title><meta name="description" content="' + esc(o.desc) + '"><link rel="canonical" href="' + esc(o.url) + '"><meta name="robots" content="' + (o.index ? "index, follow, max-image-preview:large" : "noindex, follow") + '"><meta property="og:type" content="website"><meta property="og:site_name" content="MILAN Life"><meta property="og:locale" content="en_IN"><meta property="og:title" content="' + esc(o.title) + '"><meta property="og:description" content="' + esc(o.desc) + '"><meta property="og:url" content="' + esc(o.url) + '"><meta property="og:image" content="' + BASE + '/assets/og-live.png"><meta name="twitter:card" content="summary_large_image">' + FAV + '<script type="application/ld+json">' + JSON.stringify(o.ld).replace(/</g, "\\u003c") + '</script><style>' + CSS + '</style></head><body>' +
+  return '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#050b1f"><title>' + esc(o.title) + '</title><meta name="description" content="' + esc(o.desc) + '"><link rel="canonical" href="' + esc(o.url) + '"><meta name="robots" content="noindex, follow"><meta property="og:type" content="website"><meta property="og:site_name" content="MILAN Life"><meta property="og:locale" content="en_IN"><meta property="og:title" content="' + esc(o.title) + '"><meta property="og:description" content="' + esc(o.desc) + '"><meta property="og:url" content="' + esc(o.url) + '"><meta property="og:image" content="' + BASE + '/assets/og-live.png"><meta name="twitter:card" content="summary_large_image">' + FAV + '<script type="application/ld+json">' + JSON.stringify(o.ld).replace(/</g, "\\u003c") + '</script><style>' + CSS + '</style></head><body>' +
     '<header class="lv-top"><a href="/" class="lv-brand"><img src="/assets/milan-logo-circle.png" alt="" width="34" height="34">MILAN</a><nav class="lv-nav"><a class="lv-link" href="/live">Trending</a><a class="lv-link" href="/about">About</a><a class="lv-btn" href="/app">Join MILAN</a></nav></header>' +
     '<main class="lv' + (o.narrow ? " narrow" : "") + '">' + o.body + '</main>' +
     '<footer class="lv-foot"><span>&copy; ' + new Date().getUTCFullYear() + ' MILAN Life &middot; The privacy-first social network</span><nav><a href="/">Home</a><a href="/live">Trending now</a><a href="/about">About</a><a href="/privacy">Privacy</a><a href="/contact">Contact</a></nav></footer>' +
@@ -313,6 +313,8 @@ module.exports = function (app, ...rest) {
       res.type("html").send(shell({ title: title, desc: desc, url: url, index: count >= 3, body: body, ld: { "@context": "https://schema.org", "@graph": graph } }));
     } catch (e) { res.status(500).type("text").send("Temporarily unavailable"); }
   });
+  /* MILAN-LIVE-NOSEARCH: live rooms and country pages are noindex, so their sitemaps are empty (these routes win because they come first) */
+  app.get(["/sitemap-live.xml", "/sitemap-live-countries.xml"], (req, res) => { res.set("Cache-Control", "public, max-age=3600").type("application/xml").send('<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"></urlset>'); });
   app.get("/sitemap-live-countries.xml", (req, res) => {
     const d = new Date().toISOString().slice(0, 10);
     const u = ['<url><loc>' + BASE + '/live/countries</loc><lastmod>' + d + '</lastmod><changefreq>hourly</changefreq></url>'].concat(Object.keys(ALLC).map((c) => '<url><loc>' + BASE + '/live/country/' + cslug(ALLC[c]) + '</loc><lastmod>' + d + '</lastmod><changefreq>' + (GEOS[c] ? 'hourly' : 'daily') + '</changefreq></url>'));
