@@ -1423,7 +1423,12 @@ app.get("/api/social/friends", async function (req, res) {
 var MILAN_SEO = ["private-family-social-media", "earn-money-content-writing-india", "download-milan-app", "hindi-ai-chatbot", "chameleon-private-browser", "best-social-media-apps", "milan-guides", "privacy", "terms", "refund-policy", "cookie-policy", "security-policy", "disclaimer", "contact", "about", "milan-vs-instagram", "milan-vs-sharechat", "milan-vs-moj", "hi-social-media-se-paise-kaise-kamaye", "hi-bina-ads-wala-social-media", "hi-decentralized-social-media-kya-hai", "instagram-alternative", "decentralized-social-media", "private-social-media", "indian-social-media-app", "web5", "earn-money-with-content", "earn-money-without-followers", "set-your-own-price-for-content", "web5-data-ownership", "earn-money-from-reels", "earn-money-from-pdf-notes-files", "earn-money-from-writing", "small-creators-india-earn-online", "creator-economy-without-ads", "control-your-content-before-sharing", "ja-ad-free-sns", "ja-decentralized-sns", "ja-sns-side-income", "pt-rede-social-sem-anuncios", "pt-rede-social-descentralizada", "pt-renda-extra-redes-sociais", "de-soziales-netzwerk-ohne-werbung", "de-dezentrales-soziales-netzwerk", "de-nebeneinkommen-social-media", "es-red-social-sin-anuncios", "es-red-social-descentralizada", "es-ingresos-extra-redes-sociales", "fr-reseau-social-sans-publicite", "fr-reseau-social-decentralise", "fr-revenu-complementaire-reseaux-sociaux", "ar-ad-free-social-network", "ar-decentralized-social-network", "ar-extra-income-social-media", "vi-mang-xa-hoi-khong-quang-cao", "vi-mang-xa-hoi-phi-tap-trung", "vi-thu-nhap-them-mang-xa-hoi", "it-social-network-senza-pubblicita", "it-social-network-decentralizzato", "it-guadagnare-extra-social", "id-media-sosial-tanpa-iklan", "id-media-sosial-terdesentralisasi", "id-penghasilan-tambahan-media-sosial", "ru-socialnaya-set-bez-reklamy", "ru-decentralizovannaya-socialnaya-set", "ru-dopolnitelnyj-dohod-v-socsetyah", "zh-ad-free-social-network", "zh-decentralized-social-network", "zh-social-media-side-income", "ko-ad-free-social-network", "ko-decentralized-social-network", "ko-social-media-side-income"];
 app.get(MILAN_SEO.map(function (x) { return "/" + x; }), function (req, res) {
   res.set("Cache-Control", "public, max-age=600");
-  res.sendFile(require("path").join(__dirname, "../../frontend/seo", req.path.replace(/^\/|\/$/g, "") + ".html"));
+  var slug = req.path.replace(/^\/|\/$/g, ""), f = require("path").join(__dirname, "../../frontend/seo", slug + ".html");
+  try {
+    var live = app.locals.milanSeoLive ? app.locals.milanSeoLive(slug, require("fs").readFileSync(f, "utf8")) : null;
+    if (live) { var inf = app.locals.milanSeoLiveInfo(); res.set("X-Milan-Related", "live T=" + inf.T.toFixed(4) + " H=" + inf.H.toFixed(4) + " pages=" + inf.pages); return res.type("html").send(live); }
+  } catch (e) { }
+  res.sendFile(f);
 });
 app.get("/sitemap-pages.xml", function (req, res) {
   var d = new Date().toISOString().slice(0, 10);
@@ -2329,6 +2334,7 @@ require("./milan_live.js")(app, pool, jwt, JWT_SECRET);
 require("./milan_settings.js")(app, pool, jwt, JWT_SECRET, bcrypt);
 try { require("./milan_follow.js")(app, pool, spMe, typeof cnList === "function" ? cnList : null, typeof pushNotify === "function" ? pushNotify : null); } catch (e) { console.error("MILAN follow disabled:", e && e.message); }
 require("./milan_rag.js")(app); require("./milan_city.js")(app);
+try { require("./milan_seo_live.js")(app); } catch (e) { console.error("MILAN seo live disabled:", e && e.message); }
 app.all(/^\/api\//, function (req, res) { res.status(404).json({ error: "Not found" }); });
 app.get("*", (req, res) => {
   var f = path.join(__dirname, "../../frontend", req.path === "/" ? "index.html" : req.path);
