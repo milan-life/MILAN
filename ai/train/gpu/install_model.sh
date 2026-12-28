@@ -6,10 +6,11 @@ cd ~/MILAN
 VER=${FL_VER:-v1}; NEW=$PWD/ai/models/fortloom-$VER/fortloom-q4_k_m.gguf; U=/etc/systemd/system/fortloom-llm.service; RES=ai/train/eval/results
 [ -s "$NEW" ] || { echo "STOP: $NEW missing"; exit 1; }
 [ -s $RES/baseline-cpu.json ] || { echo "STOP: baseline result missing"; exit 1; }
-PREVJ=$RES/baseline-cpu.json; [ "$VER" != v1 ] && [ -s $RES/after-v1.json ] && PREVJ=$RES/after-v1.json
+PREVJ=$RES/baseline-cpu.json; LIVE=$(grep -oE "fortloom-v[0-9]+" $U | head -1); LV=${LIVE#fortloom-}
+[ -n "$LV" ] && [ "$LV" != "$VER" ] && [ -s $RES/after-$LV.json ] && PREVJ=$RES/after-$LV.json
 grep -q "$NEW" $U && { echo "STOP: the new model is already live"; exit 1; }
 exec > >(tee -a $RES/install-$VER.log) 2>&1
-echo "=== $(date) install fortloom-$VER"
+echo "=== $(date) install fortloom-$VER (live now: ${LIVE:-none}, must not be worse than $PREVJ)"
 sudo cp $U /tmp/fortloom-llm.service.bak
 health(){ for i in $(seq 1 90); do curl -sf http://127.0.0.1:7312/health >/dev/null && return 0; sleep 2; done; return 1; }
 back(){ echo "ROLLBACK: $1"; sudo cp /tmp/fortloom-llm.service.bak $U; sudo systemctl daemon-reload; sudo systemctl restart fortloom-llm; health; sudo systemctl restart fortloom-agent; echo "old model restored"; exit 1; }
