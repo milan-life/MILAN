@@ -123,6 +123,7 @@ app.get("/", function (req, res, next) {
 });
 /* MILAN-OLD-URLS: retired pages that Google still requests go to their closest live page with a 301 */
 app.get(["/fortloom-ai", "/fortloom-ai.html"], function (req, res) { res.redirect(301, "/hindi-ai-chatbot"); });
+app.get(["/music", "/music.html"], function (req, res) { res.status(410).set("Cache-Control", "public, max-age=86400").type("text/plain").send("This page was removed. MILAN is now an Android app: https://milanlife.in/download-milan-app"); });
 app.use(express.static(path.join(__dirname, "../../frontend")));
 var JWT_SECRET = (function () { var s = process.env.JWT_SECRET || ""; if (s.length < 16) { console.error("FATAL: JWT_SECRET missing or too short - refusing to start"); process.exit(1); } return s; })();
 var DB_PASSWORD = (function () { var s = process.env.DB_PASSWORD || ""; if (!s) { console.error("FATAL: DB_PASSWORD missing in backend/.env - refusing to start"); process.exit(1); } return s; })();
