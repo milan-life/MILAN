@@ -108,7 +108,7 @@ module.exports = function (app) {
     });
     /* MILAN-KIRCHHOFF: Ohm's law pass. Treat every bond as a 1 ohm resistor; a guide whose average resistance distance (Klein-Randic)
        is more than 25% above the mean gets one more bond from its closest page by cosine. A swap is kept only if its resistance falls. */
-    var kirch = 0;
+    var kirch = 0, kstop = "";
     (function () {
       var C2 = P.filter(function (p) { return !SKIP[p]; }), n = C2.length; if (n < 4) return;
       var ixx = Object.create(null); C2.forEach(function (p, i) { ixx[p] = i; });
@@ -140,28 +140,29 @@ module.exports = function (app) {
         return out;
       }
       for (var pass = 0; pass < 4; pass++) {
-        var r = avgR(); if (!r) break;
+        var r = avgR(); if (!r) { kstop = "singular"; break; }
         var mean = 0; C2.forEach(function (p) { mean += r[p]; }); mean /= n;
         var worst = C2.slice().sort(function (x, y) { return r[y] - r[x]; })[0];
-        if (r[worst] <= 1.25 * mean) break;
-        var ind = indeg(), best = null;
+        if (r[worst] <= 1.25 * mean) { kstop = "balanced"; break; }
+        var ind = indeg(), best = null, kd = { l: 0, h: 0, c: 0, d: 0 };
         order.forEach(function (s) {
-          if (s === worst || LL[s].indexOf(worst) >= 0 || (host[s] || 0) >= 2 || cos(s, worst) < 0.02) return;
+          if (s === worst) return; if (LL[s].indexOf(worst) >= 0) { kd.l++; return; } if ((host[s] || 0) >= 2) { kd.h++; return; } if (cos(s, worst) < 0.02) { kd.c++; return; }
           var donors = LL[s].filter(function (w) { return (ind[w] || 0) >= 3 && !SKIP[w] && w !== worst; }).concat(LL[s].filter(function (w) { return SKIP[w]; }));
-          if (!donors.length) return;
+          if (!donors.length) { kd.d++; return; }
           var w = donors.reduce(function (mn, x) { return cos(s, x) < cos(s, mn) ? x : mn; });
           if (!best || cos(s, worst) > best[0]) best = [cos(s, worst), s, w];
         });
-        if (!best) break;
+        if (!best) { kstop = "nohost:" + worst + " linked=" + kd.l + " cap=" + kd.h + " cos=" + kd.c + " donor=" + kd.d; break; }
         var k2 = LL[best[1]].indexOf(best[2]); LL[best[1]][k2] = worst;
         var r2 = avgR();
-        if (!r2 || r2[worst] >= r[worst]) { LL[best[1]][k2] = best[2]; break; }
+        if (!r2 || r2[worst] >= r[worst]) { LL[best[1]][k2] = best[2]; kstop = "nogain:" + worst + " via " + best[1]; break; }
         host[best[1]] = (host[best[1]] || 0) + 1; kirch++;
       }
+      if (!kstop) kstop = "maxpass";
     })();
     var html = Object.create(null);
     order.forEach(function (s) { html[s] = LL[s].map(function (x) { return '<li><a href="/' + x + '">' + (ANC[x] || esc(TITLE[x] || x)) + "</a></li>"; }).join(""); });
-    state = { sig: sig, html: html, T: T, H: Hn(T), n: order.length, K: kirch, at: Date.now(), err: "" };
+    state = { sig: sig, html: html, T: T, H: Hn(T), n: order.length, K: kirch, KS: kstop, at: Date.now(), err: "" };
   }
   function fresh() {
     var now = Date.now();
@@ -172,6 +173,6 @@ module.exports = function (app) {
     var i = t.indexOf(HEAD); if (i < 0) return null; var j = t.indexOf("</ul>", i); if (j < 0) return null;
     return t.slice(0, i + HEAD.length) + h + t.slice(j);
   };
-  app.locals.milanSeoLiveInfo = function () { fresh(); return { pages: state.n, T: state.T, H: state.H, K: state.K || 0, at: state.at, err: state.err }; };
+  app.locals.milanSeoLiveInfo = function () { fresh(); return { pages: state.n, T: state.T, H: state.H, K: state.K || 0, KS: state.KS || "", at: state.at, err: state.err }; };
   setTimeout(fresh, 3000);
 };
