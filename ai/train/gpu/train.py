@@ -37,14 +37,17 @@ def load_model(name):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--base", default="Qwen/Qwen3.5-2B"); ap.add_argument("--data", required=True); ap.add_argument("--out", required=True)
+    ap.add_argument("--base", default="Qwen/Qwen3.5-2B"); ap.add_argument("--bs", type=int, default=4); ap.add_argument("--data", required=True); ap.add_argument("--out", required=True)
     ap.add_argument("--epochs", type=float, default=2.0); ap.add_argument("--max-len", type=int, default=1024); ap.add_argument("--deadline", type=float, default=0); ap.add_argument("--fp16", action="store_true")
     a = ap.parse_args()
     global DT
     DT = torch.float16 if a.fp16 else torch.bfloat16
     tok = AutoTokenizer.from_pretrained(a.base)
     pad = tok.pad_token_id if tok.pad_token_id is not None else tok.eos_token_id
-    end = tok("<|im_end|>\n", add_special_tokens=False)["input_ids"]
+    probe = tok.apply_chat_template([{"role": "user", "content": "hi"}, {"role": "assistant", "content": "QZXQZ"}], tokenize=False, enable_thinking=False)
+    tail = probe[probe.rfind("QZXQZ") + 5:] if "QZXQZ" in probe else "<|im_end|>\n"
+    end = tok(tail, add_special_tokens=False)["input_ids"]
+    print("end-of-turn after each answer: %r" % tail, flush=True)
     rows, skipped = [], 0
     for line in open(a.data, encoding="utf-8"):
         m = json.loads(line)["messages"]
@@ -72,7 +75,7 @@ def main():
     if a.fp16:
         for p_ in model.parameters():
             if p_.requires_grad: p_.data = p_.data.float()
-    args = TrainingArguments(output_dir=os.path.join(a.out, "ckpt"), per_device_train_batch_size=4, gradient_accumulation_steps=4, learning_rate=2e-4,
+    args = TrainingArguments(output_dir=os.path.join(a.out, "ckpt"), per_device_train_batch_size=a.bs, gradient_accumulation_steps=max(1, 16 // a.bs), learning_rate=2e-4,
                              num_train_epochs=a.epochs, warmup_steps=30, lr_scheduler_type="cosine", bf16=not a.fp16, fp16=a.fp16, logging_steps=20, save_strategy="no",
                              report_to=[], gradient_checkpointing=True, gradient_checkpointing_kwargs={"use_reentrant": False},
                              remove_unused_columns=False, dataloader_num_workers=0)

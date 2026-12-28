@@ -4,12 +4,13 @@
 # Power off = terminate (set at launch). The launch user-data also sets a hard 9-hour power off.
 set -u
 W=/data; T=$HOME/train; export HF_HOME=$W/hf PIP_CACHE_DIR=$W/pipcache
+[ -f $T/gpu/round.env ] && . $T/gpu/round.env; BASE=${FL_BASE:-Qwen/Qwen3.5-2B}; BS=${FL_BS:-4}
 mkdir -p $W/gen $W/out
 exec >> $W/run.log 2>&1
 step(){ echo "=== $(date -u +%H:%M:%S) $* ==="; echo "$*" > $W/STEP; }
 off(){ step "power off: $1"; sudo shutdown -h now; exit 0; }
 die(){ echo "$*" > $W/FAILED; step "FAILED: $* (machine powers off in 30 min)"; sleep 1800; off failed; }
-qcheck(){ $W/env/bin/python -c "from transformers import AutoConfig; AutoConfig.from_pretrained('Qwen/Qwen3.5-2B')" >/dev/null 2>&1; }
+qcheck(){ $W/env/bin/python -c "from transformers import AutoConfig; AutoConfig.from_pretrained('$BASE')" >/dev/null 2>&1; }
 BOOT=$(( $(date +%s) - $(cut -d. -f1 /proc/uptime) ))
 HRS=$(cat $T/hours 2>/dev/null || echo 9); DL=$((BOOT + HRS*3600 - 3300)); DL6=$((BOOT + 6*3600 + 1800)); [ $DL -gt $DL6 ] && DL=$DL6
 
@@ -21,14 +22,14 @@ python3 -m venv $W/env || die "venv"
 $W/env/bin/pip install -q -U pip && $W/env/bin/pip install -q vllm peft accelerate || die "pip install vllm/peft"
 $W/env/bin/pip install -q flash-linear-attention || echo "flash-linear-attention not installed (training slower)"
 
-step "2/6 teacher data (Qwen2.5-7B-Instruct)"
-$W/env/bin/python $T/gpu/gen_data.py --out $W/gen/train.jsonl --eval $T/eval/questions.jsonl $GEN_X || die "teacher data"
+if [ "${FL_SKIP_TEACHER:-0}" = 1 ]; then step "2/6 teacher data: prepared data (no local teacher)"; : > $W/gen/train.jsonl
+else step "2/6 teacher data (Qwen2.5-7B-Instruct)"; $W/env/bin/python $T/gpu/gen_data.py --out $W/gen/train.jsonl --eval $T/eval/questions.jsonl $GEN_X || die "teacher data"; fi
 [ -s $T/prev.jsonl ] && { cat $T/prev.jsonl >> $W/gen/train.jsonl; echo "added $(wc -l < $T/prev.jsonl) examples from the previous round"; }
 N=$(wc -l < $W/gen/train.jsonl); echo "examples: $N"; [ "$N" -ge 3000 ] || die "too few examples ($N)"
 
-step "3/6 LoRA training (Qwen3.5-2B)"
-qcheck || $W/env/bin/pip install -q -U transformers; qcheck || die "transformers cannot read Qwen3.5-2B"
-$W/env/bin/python $T/gpu/train.py --data $W/gen/train.jsonl --out $W/out --deadline $DL $TR_X || die "training"
+step "3/6 LoRA training ($BASE)"
+qcheck || $W/env/bin/pip install -q -U transformers; qcheck || die "transformers cannot read $BASE"
+$W/env/bin/python $T/gpu/train.py --data $W/gen/train.jsonl --out $W/out --deadline $DL --base $BASE --bs $BS $TR_X || die "training"
 
 step "4/6 GGUF export (llama.cpp $(cut -c1-10 $T/llama_commit))"
 git clone -q https://github.com/ggml-org/llama.cpp $W/llama.cpp && git -C $W/llama.cpp checkout -q "$(cat $T/llama_commit)" || die "llama.cpp clone"
@@ -45,7 +46,7 @@ $W/llama.cpp/build/bin/llama-quantize $W/out/fortloom-f16.gguf $W/out/fortloom-q
 step "5/6 eval: base vs new (200 questions each)"
 serve(){ $W/env/bin/vllm serve "$1" --served-model-name fortloom --port 8000 --max-model-len 4096 --gpu-memory-utilization 0.85 > $W/vllm-$2.log 2>&1 & VP=$!
   for i in $(seq 1 120); do curl -s localhost:8000/v1/models >/dev/null && return 0; sleep 5; done; return 1; }
-for M in base:Qwen/Qwen3.5-2B new:$W/out/merged; do n=${M%%:*}; p=${M#*:}
+for M in base:$BASE new:$W/out/merged; do n=${M%%:*}; p=${M#*:}
   if serve "$p" "$n"; then $W/env/bin/python $T/eval/run_eval.py --mode raw --url http://127.0.0.1:8000/v1/chat/completions --out $W/out/eval-$n.json | tail -19
   else echo "eval $n: model server did not start"; fi
   kill $VP 2>/dev/null; wait $VP 2>/dev/null; sleep 5
