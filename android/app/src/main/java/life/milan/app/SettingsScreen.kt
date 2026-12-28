@@ -813,9 +813,9 @@ private fun SpTv(onAuthFail: () -> Unit) {
     val ready = code.count { it.isLetterOrDigit() } == 6
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 8.dp)) {
         Text("Watch MILAN on your TV", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-        Text("MILAN runs on Android TV, Google TV and Fire TV. Videos and photos from your feed appear in big rows that you move through with the remote.", color = MT.c(0x99FFFFFF), fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp, bottom = 16.dp))
+        Text("MILAN runs on any TV with a web browser: smart TVs, Android TV, Google TV and Fire TV. Nothing to install. Videos, reels and photos from your feed appear in big rows that you move through with the remote.", color = MT.c(0x99FFFFFF), fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp, bottom = 16.dp))
         Text("Set it up", color = MT.c(0xFFC4B5FD), fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-        Text("1. Install MILAN on the TV: open milanlife.in/get-app in the TV's browser or a downloader app, or copy the APK with a USB drive.\n2. Open MILAN on the TV. A sign-in code appears on the screen.\n3. Enter that code here and tap Approve.", color = Color.White, fontSize = 14.sp, lineHeight = 21.sp, modifier = Modifier.padding(top = 6.dp, bottom = 18.dp))
+        Text("1. On your TV, open the web browser and go to milanlife.in/tv\n2. MILAN TV shows a 6-character code on the screen.\n3. Enter that code here and tap Approve. MILAN opens on your TV in a few seconds.\n\nHave the MILAN Android TV app? Open it and you will see the same code.", color = Color.White, fontSize = 14.sp, lineHeight = 21.sp, modifier = Modifier.padding(top = 6.dp, bottom = 18.dp))
         OutlinedTextField(value = code, onValueChange = { v -> code = v.uppercase().filter { it.isLetterOrDigit() || it == '-' }.take(7); msg = "" }, singleLine = true, label = { Text("Code on your TV") }, modifier = Modifier.fillMaxWidth(),
             colors = OutlinedTextFieldDefaults.colors(focusedTextColor = Color.White, unfocusedTextColor = Color.White, focusedBorderColor = Ok, unfocusedBorderColor = MT.c(0x33FFFFFF), focusedLabelColor = Ok, unfocusedLabelColor = MT.c(0x99FFFFFF), cursorColor = Ok))
         Spacer(Modifier.height(12.dp))
