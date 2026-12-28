@@ -113,8 +113,7 @@ fun Root() {
         else if (!loggedIn) LoginScreen { t -> Api.save(ctx, t); loggedIn = true }
         else if (isTv) MilanTvHome(onAuthFail = logout)
         else MainScreen(onAuthFail = logout, onLogout = logout)
-        UpdatePopup()
-        if (loggedIn) TagNavHost(); if (loggedIn) CallHost(); if (loggedIn) ShareHost()
+        AfterFirstFrame { UpdatePopup(); if (loggedIn) TagNavHost(); if (loggedIn) CallHost(); if (loggedIn) ShareHost() }
     }
 }
 
@@ -175,7 +174,7 @@ fun MainScreen(onAuthFail: () -> Unit, onLogout: () -> Unit) {
     ModalNavigationDrawer(
             /* MILAN-DRAWER-NOSWIPE: no swipe-to-open while a full-screen tool is open, so pages scroll freely */
             gesturesEnabled = drawer.isOpen || !(GamesNav.open.value || ChameleonNav.open.value || MusicNav.open.value || TravelNav.open.value || AiNav.open.value || VerifyNav.open.value),drawerState = drawer, drawerContent = {
-        MilanDrawer(me) { what ->
+        if (FirstFrame.done.value) MilanDrawer(me) { what ->
             DrawerNav.close.intValue++
             fun go(t: Int) { tab = t; clearOverlays() }
             when (what) {
@@ -474,4 +473,13 @@ fun MilanRail(tab: Int, onTab: (Int) -> Unit) {
                 colors = NavigationRailItemDefaults.colors(selectedIconColor = Color.White, selectedTextColor = Color.White, indicatorColor = Color(0xFF7C3AED), unselectedIconColor = Color(0x99FFFFFF), unselectedTextColor = Color(0x99FFFFFF)))
         }
     }
+}
+
+/* MILAN-FIRST-FRAME: what is not on screen at launch is composed right after the first frame is drawn */
+object FirstFrame { val done = androidx.compose.runtime.mutableStateOf(false) }
+
+@Composable
+fun AfterFirstFrame(content: @Composable () -> Unit) {
+    if (FirstFrame.done.value) content()
+    else androidx.compose.runtime.LaunchedEffect(Unit) { androidx.compose.runtime.withFrameNanos { }; androidx.compose.runtime.withFrameNanos { }; FirstFrame.done.value = true }
 }
