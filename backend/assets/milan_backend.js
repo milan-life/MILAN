@@ -121,6 +121,8 @@ app.get("/", function (req, res, next) {
     res.set("Cache-Control", "public, max-age=0"); res.type("html").send(__homeCache.out);
   } catch (e) { next(); }
 });
+/* MILAN-OLD-URLS: retired pages that Google still requests go to their closest live page with a 301 */
+app.get(["/fortloom-ai", "/fortloom-ai.html"], function (req, res) { res.redirect(301, "/hindi-ai-chatbot"); });
 app.use(express.static(path.join(__dirname, "../../frontend")));
 var JWT_SECRET = (function () { var s = process.env.JWT_SECRET || ""; if (s.length < 16) { console.error("FATAL: JWT_SECRET missing or too short - refusing to start"); process.exit(1); } return s; })();
 var DB_PASSWORD = (function () { var s = process.env.DB_PASSWORD || ""; if (!s) { console.error("FATAL: DB_PASSWORD missing in backend/.env - refusing to start"); process.exit(1); } return s; })();
