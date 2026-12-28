@@ -106,9 +106,62 @@ module.exports = function (app) {
         LL[best[1]][LL[best[1]].indexOf(best[2])] = p; host[best[1]] = (host[best[1]] || 0) + 1;
       }
     });
+    /* MILAN-KIRCHHOFF: Ohm's law pass. Treat every bond as a 1 ohm resistor; a guide whose average resistance distance (Klein-Randic)
+       is more than 25% above the mean gets one more bond from its closest page by cosine. A swap is kept only if its resistance falls. */
+    var kirch = 0;
+    (function () {
+      var C2 = P.filter(function (p) { return !SKIP[p]; }), n = C2.length; if (n < 4) return;
+      var ixx = Object.create(null); C2.forEach(function (p, i) { ixx[p] = i; });
+      var stat = Object.create(null);
+      C2.forEach(function (s) {
+        var t = SRC[s], a = t.indexOf("<main"), c = t.indexOf("<!--MILAN-CLUSTER-->"), seg = (a >= 0 && c > a) ? t.slice(a, c) : "";
+        var i = seg.indexOf(HEAD); if (i >= 0) { var j = seg.indexOf("</ul>", i); if (j > i) seg = seg.slice(0, i) + seg.slice(j); }
+        var re = /href="\/([a-z0-9-]+)"/g, mm; stat[s] = Object.create(null);
+        while ((mm = re.exec(seg))) if ((mm[1] in ixx) && mm[1] !== s) stat[s][mm[1]] = 1;
+      });
+      function avgR() {
+        var M = [], I = [], i, j, k;
+        for (i = 0; i < n; i++) { M.push(new Array(n).fill(1 / n)); I.push(new Array(n).fill(0)); I[i][i] = 1; }
+        var adj = C2.map(function () { return Object.create(null); });
+        C2.forEach(function (s) {
+          var add = function (h) { if ((h in ixx) && h !== s) { adj[ixx[s]][ixx[h]] = 1; adj[ixx[h]][ixx[s]] = 1; } };
+          Object.keys(stat[s]).forEach(add); if (LL[s]) LL[s].forEach(add);
+        });
+        for (i = 0; i < n; i++) Object.keys(adj[i]).forEach(function (jj) { M[i][+jj] -= 1; M[i][i] += 1; });
+        for (k = 0; k < n; k++) {
+          var piv = k; for (i = k + 1; i < n; i++) if (Math.abs(M[i][k]) > Math.abs(M[piv][k])) piv = i;
+          var tmp = M[k]; M[k] = M[piv]; M[piv] = tmp; tmp = I[k]; I[k] = I[piv]; I[piv] = tmp;
+          var pv = M[k][k]; if (Math.abs(pv) < 1e-12) return null;
+          for (j = 0; j < n; j++) { M[k][j] /= pv; I[k][j] /= pv; }
+          for (i = 0; i < n; i++) if (i !== k && M[i][k] !== 0) { var f = M[i][k]; for (j = 0; j < n; j++) { M[i][j] -= f * M[k][j]; I[i][j] -= f * I[k][j]; } }
+        }
+        var out = Object.create(null);
+        for (i = 0; i < n; i++) { var s2 = 0; for (j = 0; j < n; j++) if (j !== i) s2 += I[i][i] + I[j][j] - 2 * I[i][j]; out[C2[i]] = s2 / (n - 1); }
+        return out;
+      }
+      for (var pass = 0; pass < 4; pass++) {
+        var r = avgR(); if (!r) break;
+        var mean = 0; C2.forEach(function (p) { mean += r[p]; }); mean /= n;
+        var worst = C2.slice().sort(function (x, y) { return r[y] - r[x]; })[0];
+        if (r[worst] <= 1.25 * mean) break;
+        var ind = indeg(), best = null;
+        order.forEach(function (s) {
+          if (s === worst || LL[s].indexOf(worst) >= 0 || (host[s] || 0) >= 2 || cos(s, worst) < 0.02) return;
+          var donors = LL[s].filter(function (w) { return (ind[w] || 0) >= 3 && !SKIP[w] && w !== worst; }).concat(LL[s].filter(function (w) { return SKIP[w]; }));
+          if (!donors.length) return;
+          var w = donors.reduce(function (mn, x) { return cos(s, x) < cos(s, mn) ? x : mn; });
+          if (!best || cos(s, worst) > best[0]) best = [cos(s, worst), s, w];
+        });
+        if (!best) break;
+        var k2 = LL[best[1]].indexOf(best[2]); LL[best[1]][k2] = worst;
+        var r2 = avgR();
+        if (!r2 || r2[worst] >= r[worst]) { LL[best[1]][k2] = best[2]; break; }
+        host[best[1]] = (host[best[1]] || 0) + 1; kirch++;
+      }
+    })();
     var html = Object.create(null);
     order.forEach(function (s) { html[s] = LL[s].map(function (x) { return '<li><a href="/' + x + '">' + (ANC[x] || esc(TITLE[x] || x)) + "</a></li>"; }).join(""); });
-    state = { sig: sig, html: html, T: T, H: Hn(T), n: order.length, at: Date.now(), err: "" };
+    state = { sig: sig, html: html, T: T, H: Hn(T), n: order.length, K: kirch, at: Date.now(), err: "" };
   }
   function fresh() {
     var now = Date.now();
@@ -119,6 +172,6 @@ module.exports = function (app) {
     var i = t.indexOf(HEAD); if (i < 0) return null; var j = t.indexOf("</ul>", i); if (j < 0) return null;
     return t.slice(0, i + HEAD.length) + h + t.slice(j);
   };
-  app.locals.milanSeoLiveInfo = function () { fresh(); return { pages: state.n, T: state.T, H: state.H, at: state.at, err: state.err }; };
+  app.locals.milanSeoLiveInfo = function () { fresh(); return { pages: state.n, T: state.T, H: state.H, K: state.K || 0, at: state.at, err: state.err }; };
   setTimeout(fresh, 3000);
 };

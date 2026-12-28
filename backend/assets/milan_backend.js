@@ -1429,7 +1429,7 @@ app.get(MILAN_SEO.map(function (x) { return "/" + x; }), function (req, res) {
   var slug = req.path.replace(/^\/|\/$/g, ""), f = require("path").join(__dirname, "../../frontend/seo", slug + ".html");
   try {
     var live = app.locals.milanSeoLive ? app.locals.milanSeoLive(slug, require("fs").readFileSync(f, "utf8")) : null;
-    if (live) { var inf = app.locals.milanSeoLiveInfo(); res.set("X-Milan-Related", "live T=" + inf.T.toFixed(4) + " H=" + inf.H.toFixed(4) + " pages=" + inf.pages); return res.type("html").send(live); }
+    if (live) { var inf = app.locals.milanSeoLiveInfo(); res.set("X-Milan-Related", "live T=" + inf.T.toFixed(4) + " H=" + inf.H.toFixed(4) + " pages=" + inf.pages + " kirchhoff=" + inf.K); return res.type("html").send(live); }
   } catch (e) { }
   res.sendFile(f);
 });
