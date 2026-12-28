@@ -1012,6 +1012,11 @@ app.get(["/account/verify", "/account/reset"], function (req, res) {
 var __tvCodes = new Map(), __tvApproveHits = new Map();
 var TV_ALPHA = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
 function tvSweep() { var now = Date.now(); __tvCodes.forEach(function (v, k) { if (v.exp < now) __tvCodes.delete(k); }); }
+/* MILAN-TV-WEB: any TV browser opens milanlife.in/tv and signs in with the same one-time code. No install. */
+app.get(["/tv", "/tv/"], function (req, res) {
+  res.set("X-Robots-Tag", "noindex, nofollow"); res.set("Cache-Control", "no-cache");
+  res.sendFile(require("path").join(__dirname, "../../frontend/tv.html"));
+});
 app.post("/api/tv/code", function (req, res) {
   tvSweep();
   if (__tvCodes.size > 5000) return res.status(429).json({ error: "Too many sign-in codes right now. Try again in a minute." });
