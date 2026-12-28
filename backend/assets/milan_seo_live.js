@@ -59,7 +59,7 @@ module.exports = function (app) {
     });
     var LL = Object.create(null);
     order.forEach(function (s) {
-      LL[s] = names.filter(function (o) { return o !== s; }).map(function (o) { return [cos(s, o), o]; })
+      LL[s] = names.filter(function (o) { return o !== s && !SKIP[o]; }).map(function (o) { return [cos(s, o), o]; })
         .sort(function (x, y) { return (y[0] - x[0]) || (x[1] > y[1] ? -1 : x[1] < y[1] ? 1 : 0); }).slice(0, K[s]).map(function (x) { return x[1]; });
     });
     var P = names.slice().sort();
