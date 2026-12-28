@@ -146,7 +146,7 @@ module.exports = function (app) {
         if (r[worst] <= 1.25 * mean) { kstop = "balanced"; break; }
         var ind = indeg(), best = null, kd = { l: 0, h: 0, c: 0, d: 0 };
         order.forEach(function (s) {
-          if (s === worst) return; if (LL[s].indexOf(worst) >= 0) { kd.l++; return; } if ((host[s] || 0) >= 2) { kd.h++; return; } if (cos(s, worst) < 0.02) { kd.c++; return; }
+          if (s === worst) return; if (LL[s].indexOf(worst) >= 0 || (LL[worst] && LL[worst].indexOf(s) >= 0) || (stat[s] && stat[s][worst]) || stat[worst][s]) { kd.l++; return; } if ((host[s] || 0) >= 2) { kd.h++; return; } if (cos(s, worst) < 0.02) { kd.c++; return; }
           var donors = LL[s].filter(function (w) { return (ind[w] || 0) >= 3 && !SKIP[w] && w !== worst; }).concat(LL[s].filter(function (w) { return SKIP[w]; }));
           if (!donors.length) { kd.d++; return; }
           var w = donors.reduce(function (mn, x) { return cos(s, x) < cos(s, mn) ? x : mn; });
