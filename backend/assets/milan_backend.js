@@ -2339,6 +2339,15 @@ try { require("./milan_audius.js")(app);
 require("./milan_chameleon.js")(app); /* MILAN-CHAMELEON: browsing history in each user DWN */ } catch (e) { console.error("MILAN music disabled:", e && e.message); }
 require("./milan_vitals.js")(app, pool, jwt, JWT_SECRET);
 require("./milan_wallet.js")(app, pool, jwt, JWT_SECRET);
+/* MILAN-GONE-AUTOPAGES: old auto-generated /live, /city, /country pages and their sitemaps answer 410 Gone, so search engines drop them for good. /api routes are untouched. */
+app.use(function (req, res, next) {
+  if (/^\/(live|city|country)(\/|$)/.test(req.path) || /^\/sitemap-(live|live-countries|cities)\.xml$/.test(req.path)) {
+    res.set("X-Robots-Tag", "noindex");
+    res.set("Cache-Control", "public, max-age=86400");
+    return res.status(410).type("text/plain").send("Gone");
+  }
+  next();
+});
 require("./milan_live.js")(app, pool, jwt, JWT_SECRET);
 require("./milan_settings.js")(app, pool, jwt, JWT_SECRET, bcrypt);
 try { require("./milan_follow.js")(app, pool, spMe, typeof cnList === "function" ? cnList : null, typeof pushNotify === "function" ? pushNotify : null); } catch (e) { console.error("MILAN follow disabled:", e && e.message); }
