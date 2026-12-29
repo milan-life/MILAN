@@ -95,7 +95,7 @@ class MainActivity : ComponentActivity() {
         MT.bars(window); setContent {
             val milanD = LocalDensity.current
             CompositionLocalProvider(LocalDensity provides Density(milanD.density * 0.9f, milanD.fontScale * 0.92f * SpView.textScale)) {
-            MaterialTheme(colorScheme = if (MT.cur.light) lightColorScheme(primary = Purple, background = Bg, surface = Bg, onBackground = MT.fg, onSurface = MT.fg) else darkColorScheme(primary = Purple, background = Bg, surface = Bg)) { ThemesHost();  androidx.compose.foundation.layout.Box(Modifier.fillMaxSize()) { Root(); MilanLaunchOverlay() } }
+            MilanDesignTheme { ThemesHost();  androidx.compose.foundation.layout.Box(Modifier.fillMaxSize()) { Root(); MilanLaunchOverlay() } }
         }
         }
     }
