@@ -261,13 +261,13 @@ private fun niceKey(k: String): String = k.replace(Regex("([a-z])([A-Z])"), "$1 
 @Composable
 private fun PrivacySettings(onAuthFail: () -> Unit) {
     val scope = rememberCoroutineScope()
-    val keys = listOf("showInPeopleDiscovery" to "Show me in People", "showActivityStatus" to "Show when I am active", "searchableByEmail" to "Let people find me by email")
+    val keys = listOf("showInPeopleDiscovery" to "Show me in People", "showActivityStatus" to "Show when I am active", "searchableByEmail" to "Let people find me by email", "showPostsOnGoogle" to "Show my public posts on Google")
     var vals by remember { mutableStateOf<Map<String, Boolean>?>(null) }
     var msg by remember { mutableStateOf("") }
     LaunchedEffect(Unit) {
         vals = try {
             val p = Api.settingsRaw().optJSONObject("privacy") ?: JSONObject()
-            keys.associate { (k, _) -> k to p.optBoolean(k, k != "searchableByEmail") } + ("profileLocked" to p.optBoolean("profileLocked", false))
+            keys.associate { (k, _) -> k to p.optBoolean(k, k != "searchableByEmail" && k != "showPostsOnGoogle") } + ("profileLocked" to p.optBoolean("profileLocked", false))
         } catch (e: AuthException) { onAuthFail(); emptyMap() } catch (e: Exception) { msg = niceErr(e, "Could not load privacy settings."); emptyMap() }
     }
     val v = vals
