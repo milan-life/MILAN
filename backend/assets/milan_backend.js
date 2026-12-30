@@ -916,6 +916,35 @@ app.post(["/chat/with/:did/typing", "/api/chat/with/:did/typing"], async functio
 
 /* MILAN-SIGNUP-GUARD: basic checks + max 5 sign-ups per network per hour (app and website) */
 var suHits = {};
+/* MILAN-EMAIL-CHECK: format, disposable-domain and real mail domain (MX) checks, shared by the live check and register */
+var MILAN_DISPOSABLE = new Set(["mailinator.com", "10minutemail.com", "guerrillamail.com", "guerrillamail.info", "temp-mail.org", "tempmail.com", "yopmail.com", "trashmail.com", "getnada.com", "sharklasers.com", "dispostable.com", "maildrop.cc", "throwawaymail.com", "fakeinbox.com", "emailondeck.com", "mintemail.com", "mohmal.com", "tempmailo.com", "burnermail.io", "moakt.com", "tempail.com", "mailnesia.com"]);
+var milanMxCache = {};
+async function milanEmailCheck(email) {
+  var e = String(email || "").trim().toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(e)) return { ok: false, reason: "Please enter a valid email address." };
+  var d = e.split("@")[1];
+  if (MILAN_DISPOSABLE.has(d)) return { ok: false, reason: "Temporary email addresses are not allowed. Please use your real email." };
+  var c = milanMxCache[d];
+  if (!c || Date.now() - c.t > 6 * 3600000) {
+    var has;
+    try { var mx = await require("dns").promises.resolveMx(d); has = Array.isArray(mx) && mx.some(function (m) { return m && m.exchange && m.exchange !== "."; }); }
+    catch (er) { has = (er && (er.code === "ENOTFOUND" || er.code === "ENODATA")) ? false : null; }
+    if (has === null) return { ok: true, unverified: true };
+    c = milanMxCache[d] = { t: Date.now(), has: has };
+  }
+  if (!c.has) return { ok: false, reason: "This email domain cannot receive mail. Please check the spelling." };
+  return { ok: true };
+}
+app.get("/api/auth/email-check", async function (req, res) {
+  res.set("Cache-Control", "no-store");
+  try { res.json(await milanEmailCheck(req.query.email)); } catch (e) { res.json({ ok: true, unverified: true }); }
+});
+app.post(["/auth/register", "/api/auth/register"], async function (req, res, next) {
+  var b = req.body || {};
+  if (!b.email) return next();
+  try { var r = await milanEmailCheck(b.email); if (!r.ok) return res.status(400).json({ error: r.reason }); } catch (e) {}
+  next();
+});
 app.post(["/auth/register", "/api/auth/register"], function (req, res, next) {
   var b = req.body || {}, ip = String(req.headers["cf-connecting-ip"] || req.headers["x-forwarded-for"] || req.ip || "").split(",")[0].trim(), now = Date.now();
   if (b.email && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(String(b.email).trim())) return res.status(400).json({ error: "Please enter a valid email address." });
