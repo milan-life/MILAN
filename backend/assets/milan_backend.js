@@ -88,6 +88,65 @@ app.use(function (req, res, next) { if (/^\/(live|city|country)(\/|$)/.test(req.
 app.get("/robots.txt", function (req, res) { res.type("text/plain").set("Cache-Control", "public, max-age=3600").sendFile(require("path").join(__dirname, "../../frontend/robots.txt")); });
 app.get("/llms.txt", function (req, res) { res.type("text/plain").set("Cache-Control", "public, max-age=3600").sendFile(require("path").join(__dirname, "../../frontend/llms.txt")); });
 app.get("/427264f9f0f3467c2c35b97dd6752780.txt", function (req, res) { res.type("text/plain").send("427264f9f0f3467c2c35b97dd6752780"); });
+/* MILAN-GSC-REPORT: once a day at 08:30 IST the server reads Search Console and emails the founder what to fix: totals, top searches, low-click searches,
+   page-one-edge searches and new countries. The very first report is sent about 2.5 minutes after the first start. */
+setTimeout(function milanGscReport() {
+  var fs = require("fs"), crypto = require("crypto"), https = require("https"), pth = require("path");
+  var KEYF = "/etc/milan-gsc.json", TO = "np7218468@gmail.com", STATE = pth.join(require("os").homedir(), ".milan-gsc-report.json");
+  function req(m, url, body, h) { return new Promise(function (r) { var q = https.request(url, { method: m, headers: h, timeout: 30000 }, function (s) { var d = ""; s.on("data", function (c) { d += c; }); s.on("end", function () { r([s.statusCode, d]); }); }); q.on("error", function (e) { r([0, e.message]); }); q.on("timeout", function () { q.destroy(); }); if (body) q.write(body); q.end(); }); }
+  async function token() {
+    var k = JSON.parse(fs.readFileSync(KEYF, "utf8")), b = function (o) { return Buffer.from(JSON.stringify(o)).toString("base64url"); }, now = Math.floor(Date.now() / 1000);
+    var u = b({ alg: "RS256", typ: "JWT" }) + "." + b({ iss: k.client_email, scope: "https://www.googleapis.com/auth/webmasters.readonly", aud: "https://oauth2.googleapis.com/token", iat: now, exp: now + 3600 });
+    var jwt = u + "." + crypto.createSign("RSA-SHA256").update(u).sign(k.private_key, "base64url"), tb = "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer&assertion=" + jwt;
+    var res = await req("POST", "https://oauth2.googleapis.com/token", tb, { "Content-Type": "application/x-www-form-urlencoded", "Content-Length": Buffer.byteLength(tb) });
+    if (res[0] !== 200) throw new Error("token " + res[0]); return JSON.parse(res[1]).access_token;
+  }
+  function day(n) { return new Date(Date.now() - n * 864e5).toISOString().slice(0, 10); }
+  async function q(t, dims, from, to, limit) {
+    var body = JSON.stringify({ startDate: from, endDate: to, dimensions: dims, rowLimit: limit || 250 });
+    var res = await req("POST", "https://www.googleapis.com/webmasters/v3/sites/sc-domain%3Amilanlife.in/searchAnalytics/query", body, { Authorization: "Bearer " + t, "Content-Type": "application/json", "Content-Length": Buffer.byteLength(body) });
+    if (res[0] !== 200) throw new Error("query " + res[0]); return JSON.parse(res[1]).rows || [];
+  }
+  function esc(x) { return String(x).replace(/[&<>]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]; }); }
+  function table(title, note, rows) {
+    if (!rows.length) return "<h3>" + title + "</h3><p style=\"color:#888\">Nothing this week.</p>";
+    return "<h3>" + title + "</h3><p style=\"color:#888;margin-top:-8px\">" + note + "</p><table cellpadding=\"6\" style=\"border-collapse:collapse;font-size:14px\"><tr style=\"background:#f2f0ff\"><th align=\"left\">Search</th><th>Shown</th><th>Clicks</th><th>Position</th></tr>" +
+      rows.map(function (r) { return "<tr><td>" + esc(r.keys[0]) + "</td><td align=\"center\">" + r.impressions + "</td><td align=\"center\">" + r.clicks + "</td><td align=\"center\">" + r.position.toFixed(1) + "</td></tr>"; }).join("") + "</table>";
+  }
+  async function build() {
+    var t = await token(), a = day(8), z = day(2), pa = day(15), pz = day(9);
+    var tot = (await q(t, [], a, z, 1))[0] || { clicks: 0, impressions: 0 };
+    var qs = await q(t, ["query"], a, z, 250), cs = await q(t, ["country"], a, z, 100), cp = await q(t, ["country"], pa, pz, 100);
+    var byImp = qs.slice().sort(function (x, y) { return y.impressions - x.impressions; });
+    var low = byImp.filter(function (r) { return r.impressions >= 5 && r.ctr < 0.05 && r.position <= 10; }).slice(0, 8);
+    var edge = byImp.filter(function (r) { return r.position > 8 && r.position <= 20 && r.impressions >= 3; }).slice(0, 8);
+    var seen = {}; cp.forEach(function (c) { seen[c.keys[0]] = 1; });
+    var newC = cs.filter(function (c) { return !seen[c.keys[0]]; }).map(function (c) { return String(c.keys[0]).toUpperCase() + " (" + c.impressions + ")"; });
+    var topC = cs.slice().sort(function (x, y) { return y.impressions - x.impressions; }).slice(0, 8).map(function (c) { return String(c.keys[0]).toUpperCase() + " " + c.impressions; });
+    var html = "<div style=\"font-family:system-ui,sans-serif;max-width:640px\"><h2>MILAN Search report</h2><p>" + a + " to " + z + " (Google data is about 2 days behind)</p>" +
+      "<p style=\"font-size:18px\"><b>" + tot.clicks + "</b> clicks from <b>" + tot.impressions + "</b> times MILAN was shown in Google.</p>" +
+      table("Top searches", "What people typed when Google showed MILAN.", byImp.slice(0, 10)) +
+      table("Fix the title: seen but not clicked", "MILAN is on page one here, but people skip it. A clearer title and description can turn these into clicks.", low) +
+      table("Page-one edge: positions 8 to 20", "A stronger page and more links from other MILAN pages can move these onto page one.", edge) +
+      "<h3>Countries</h3><p>" + (topC.join(", ") || "None") + "</p><p><b>New this week:</b> " + (newC.join(", ") || "None") + "</p>" +
+      "<p style=\"color:#888;font-size:12px\">Sent automatically by the MILAN server at 08:30 IST.</p></div>";
+    var text = "MILAN Search report " + a + " to " + z + ": " + tot.clicks + " clicks, " + tot.impressions + " impressions. Low-click searches: " + low.length + ". Page-one edge: " + edge.length + ". New countries: " + (newC.join(", ") || "none") + ".";
+    return { html: html, text: text };
+  }
+  function istDate() { return new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 10); }
+  function lastSent() { try { return JSON.parse(fs.readFileSync(STATE, "utf8")).last || ""; } catch (e) { return ""; } }
+  async function run(why) {
+    try {
+      var r = await build();
+      await sendMail(TO, "MILAN Search report " + istDate(), { text: r.text, html: r.html });
+      fs.writeFileSync(STATE, JSON.stringify({ last: istDate() }));
+      console.log("[gscreport] sent (" + why + ") to founder");
+    } catch (e) { console.error("[gscreport] failed:", e.message); }
+  }
+  if (!lastSent()) setTimeout(function () { run("first"); }, 120000).unref();
+  setInterval(function () { var n = new Date(Date.now() + 5.5 * 3600e3); if (n.getUTCHours() === 8 && n.getUTCMinutes() >= 30 && lastSent() !== istDate()) run("daily"); }, 600000).unref();
+}, 30000).unref();
+
 /* MILAN-INDEXNOW-SEO: after each start, tell IndexNow (Bing, Yandex, Naver, Seznam, Yep) about new or changed SEO pages only */
 setTimeout(function milanIndexNowSeo() {
   var https = require("https"), fs = require("fs"), pth = require("path");
