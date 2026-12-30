@@ -141,6 +141,7 @@ fun PremiumLogin(onToken: (String) -> Unit) {
     val didErr = remember { DidDevice.lastError(ctx) }
     var rname by remember { mutableStateOf("") }
     var remail by remember { mutableStateOf("") }
+    var echk by remember { mutableStateOf("") } // MILAN-EMAIL-LIVE
     var rpass by remember { mutableStateOf("") }
     var rshown by remember { mutableStateOf(false) }
     var info by remember { mutableStateOf("") }
@@ -291,15 +292,24 @@ fun PremiumLogin(onToken: (String) -> Unit) {
                     LoginField(rname, { rname = it.take(80); err = "" }, "Full name", Icons.Outlined.Person,
                         keyboard = KeyboardOptions(imeAction = ImeAction.Next))
                     Spacer(Modifier.height(12.dp))
+                    LaunchedEffect(remail) {
+                        echk = ""
+                        val e = remail.trim()
+                        if (e.length < 6 || !e.contains("@")) return@LaunchedEffect
+                        delay(700)
+                        if (!android.util.Patterns.EMAIL_ADDRESS.matcher(e).matches()) { echk = "Please enter a valid email address."; return@LaunchedEffect }
+                        try { val r = Api.emailCheck(e); if (!r.optBoolean("ok", true)) echk = r.optString("reason", "Please use a real email address.") } catch (x: Exception) { if (x is kotlinx.coroutines.CancellationException) throw x }
+                    }
                     LoginField(remail, { remail = it; err = "" }, "Email address", Icons.Outlined.Email,
                         keyboard = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = ImeAction.Next))
+                    if (echk.isNotEmpty()) Text(echk, color = Color(0xFFF87171), fontSize = 12.sp, fontFamily = Sans, modifier = Modifier.padding(top = 6.dp, start = 4.dp))
                     Spacer(Modifier.height(12.dp))
                     LoginField(rpass, { rpass = it; err = "" }, "Password", Icons.Outlined.Lock, password = true, shown = rshown, onToggle = { rshown = !rshown },
                         keyboard = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
-                        actions = KeyboardActions(onDone = { doRegister() }))
+                        actions = KeyboardActions(onDone = { if (echk.isNotEmpty()) err = echk else doRegister() }))
                     Spacer(Modifier.height(16.dp))
                     if (err.isNotEmpty()) Text(err, color = Color(0xFFF87171), fontSize = 13.sp, fontFamily = Sans, modifier = Modifier.padding(bottom = 10.dp))
-                    GradientButton("Create my MILAN space", busy) { doRegister() }
+                    GradientButton("Create my MILAN space", busy) { if (echk.isNotEmpty()) err = echk else doRegister() }
                 }
                 } }
                 Row(Modifier.fillMaxWidth().padding(vertical = 18.dp).reveal(7), verticalAlignment = Alignment.CenterVertically) {
