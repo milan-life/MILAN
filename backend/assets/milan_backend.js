@@ -46,6 +46,20 @@ app.use(function (req, res, next) {
   }
   next();
 });
+/* MILAN-BOTLOG: real-time log of search and AI crawler visits, and human visits arriving from Google search (path and country only, no IP for humans) */
+var MILAN_BOTS = /(Googlebot|Google-InspectionTool|GoogleOther|Storebot-Google|AdsBot-Google|bingbot|YandexBot|Applebot|DuckDuckBot|Baiduspider|GPTBot|OAI-SearchBot|ChatGPT-User|PerplexityBot|ClaudeBot|Claude-User|Amazonbot|meta-externalagent)/i;
+app.use(function (req, res, next) {
+  var ua = String(req.headers["user-agent"] || ""), m = ua.match(MILAN_BOTS), ref = String(req.headers.referer || "");
+  var g = !m && /^https?:\/\/(www\.)?google\.[a-z.]+\//i.test(ref);
+  if (m || g) {
+    var t0 = Date.now(), cc = req.headers["cf-ipcountry"] || "-";
+    res.on("finish", function () {
+      if (m) console.log("[bot]", m[1], res.statusCode, req.method, req.originalUrl.slice(0, 120), cc, req.headers["cf-connecting-ip"] || req.ip, (Date.now() - t0) + "ms");
+      else console.log("[fromgoogle]", res.statusCode, req.originalUrl.slice(0, 120), cc);
+    });
+  }
+  next();
+});
 /* MILAN-VISIBILITY: robots.txt with sitemaps, llms.txt for AI assistants, IndexNow key */
 /* MILAN-NOINDEX-AUTO: auto-generated live/city/country pages stay open but are kept out of search results */
 app.use(function (req, res, next) { if (/^\/(live|city|country)(\/|$)/.test(req.path)) res.set("X-Robots-Tag", "noindex, follow"); next(); });
