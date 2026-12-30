@@ -15,6 +15,7 @@ object UpdPrefetch {
     } catch (e: Exception) { -1 }
 
     fun start(ctx: Context, code: Int, url: String, name: String) {
+        if (!BuildConfig.SELF_UPDATE) return
         try {
             val dir = ctx.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: return
             val file = "milanlife-$code.apk"

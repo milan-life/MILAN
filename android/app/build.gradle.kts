@@ -13,8 +13,8 @@ android {
         minSdk = 24
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
         targetSdk = 34
-        versionCode = 204
-        versionName = "1.40.71"
+        versionCode = 205
+        versionName = "1.40.72"
     }
     signingConfigs {
         create("release") {
@@ -27,6 +27,11 @@ android {
                 storeType = "pkcs12"
             }
         }
+    }
+    flavorDimensions += "dist"
+    productFlavors {
+        create("web") { dimension = "dist"; buildConfigField("boolean", "SELF_UPDATE", "true") }
+        create("galaxy") { dimension = "dist"; buildConfigField("boolean", "SELF_UPDATE", "false") }
     }
     buildTypes {
         release {

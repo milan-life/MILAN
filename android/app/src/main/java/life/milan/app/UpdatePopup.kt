@@ -67,6 +67,7 @@ private suspend fun latestRelease(): Rel? = withContext(Dispatchers.IO) {
 
 @Composable
 fun UpdatePopup() {
+    if (!BuildConfig.SELF_UPDATE) return
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     var rel by remember { mutableStateOf<Rel?>(null) }

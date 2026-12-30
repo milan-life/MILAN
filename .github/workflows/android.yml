@@ -26,6 +26,11 @@ jobs:
           MILAN_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
           MAPS_API_KEY: ${{ secrets.MAPS_API_KEY }}
         run: gradle assembleRelease --no-daemon --stacktrace
+      - name: Galaxy Store APK (no self-update)
+        uses: actions/upload-artifact@v4
+        with:
+          name: MILAN-galaxy-apk
+          path: android/app/build/outputs/apk/galaxy/release/app-galaxy-release.apk
       - name: Version
         id: v
         run: |
@@ -35,7 +40,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          cp android/app/build/outputs/apk/release/app-release.apk "MILAN-${{ steps.v.outputs.code }}.apk"
+          cp android/app/build/outputs/apk/web/release/app-web-release.apk "MILAN-${{ steps.v.outputs.code }}.apk"
           gh release create "v${{ steps.v.outputs.name }}-b${{ steps.v.outputs.code }}" "MILAN-${{ steps.v.outputs.code }}.apk" --title "MILAN ${{ steps.v.outputs.name }} (build ${{ steps.v.outputs.code }})" --notes "Android build ${{ steps.v.outputs.code }}" --latest
 
       - name: Also publish as milanlife.apk

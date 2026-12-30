@@ -22,7 +22,7 @@ object Updater {
     private val http = OkHttpClient()
     private const val LATEST = "https://api.github.com/repos/milan-life/MILAN/releases/latest"
 
-    suspend fun check(): AppUpdate? = withContext(Dispatchers.IO) {
+    suspend fun check(): AppUpdate? = if (!BuildConfig.SELF_UPDATE) null else withContext(Dispatchers.IO) {
         try {
             val req = Request.Builder().url(LATEST).header("Accept", "application/vnd.github+json").build()
             http.newCall(req).execute().use { r ->
