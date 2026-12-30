@@ -1318,6 +1318,55 @@ module.exports = function (app, pool, dwnSpaceDir, path, fs, checkQuota) {
     } catch (e) { console.error("chameleon search:", e.message); res.status(500).type("text/plain").send("Search failed. Please try again."); }
   });
 
+  /* MILAN-PUBLIC-POST-PAGES: opt-in only. A ready, public, non-story, non-reply, non-archived post (caption 20+ chars) of a public, unlocked, non-teen profile whose owner
+     turned on privacy.showPostsOnGoogle gets a crawlable page at /post/<recordId>, listed in /sitemap-posts.xml. Refreshed every 5 minutes; if no refresh has succeeded
+     for 30 minutes nothing is served (fail closed). New and removed posts are sent to IndexNow. */
+  var milanPub = { items: [], byId: {}, at: 0 };
+  function milanEsc(t) { return String(t == null ? "" : t).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
+  function milanPubPing(urls) { try { var https = require("https"), KEY = "427264f9f0f3467c2c35b97dd6752780", body = JSON.stringify({ host: "milanlife.in", key: KEY, keyLocation: "https://milanlife.in/" + KEY + ".txt", urlList: urls.slice(0, 10000) }); var rq = https.request("https://api.indexnow.org/indexnow", { method: "POST", headers: { "Content-Type": "application/json; charset=utf-8", "Content-Length": Buffer.byteLength(body) }, timeout: 20000 }, function (r) { r.resume(); console.log("[postpages] IndexNow", r.statusCode, urls.length); }); rq.on("error", function () {}); rq.on("timeout", function () { rq.destroy(); }); rq.end(body); } catch (e) {} }
+  function milanPubLive() { return Date.now() - milanPub.at < 1800000; }
+  async function milanPubRefresh() {
+    try {
+      var regs = registry(), dids = regs.map(function (e) { return e.did; }), allowed = {}, items = [];
+      if (dids.length) {
+        var [rows] = await pool.query("SELECT u.did, u.name, s.data FROM users u JOIN user_settings s ON s.user_id = u.id WHERE u.did IN (?)", [dids]);
+        var [teens] = await pool.query("SELECT teen_did FROM supervision"), teen = {};
+        teens.forEach(function (t) { teen[String(t.teen_did)] = 1; });
+        rows.forEach(function (r) { try { var x = JSON.parse(r.data) || {}, p = x.privacy || {}; if (p.showPostsOnGoogle === true && p.profileVisibility === "public" && !p.profileLocked && !teen[String(r.did)]) allowed[r.did] = r.name || "MILAN user"; } catch (e) {} });
+        for (var did in allowed) {
+          var eng = engineByDid(did); if (!eng) continue;
+          var r2 = await call(eng, "query", { protocol: PROTO, beforeMs: 0, limit: 100 });
+          ((r2.body && r2.body.items) || []).forEach(function (it) {
+            var p = it.data || {}, txt = String(p.text || "").trim(), id = String(it.recordId || "");
+            if (p.status !== "ready" || p.story || p.parent || p.archived || p.accessMode !== "public" || txt.length < 20 || !/^[A-Za-z0-9_-]{6,128}$/.test(id)) return;
+            items.push({ id: id, name: allowed[did], text: txt.slice(0, 5000), at: Number(it.createdMs) || Date.now() });
+          });
+        }
+      }
+      items.sort(function (a, b) { return b.at - a.at; });
+      var prev = milanPub.at > 0 ? milanPub.byId : null, byId = {}, ping = [];
+      items.forEach(function (x) { byId[x.id] = x; if (!prev || !prev[x.id]) ping.push("https://milanlife.in/post/" + x.id); });
+      if (prev) Object.keys(prev).forEach(function (id) { if (!byId[id]) ping.push("https://milanlife.in/post/" + id); });
+      milanPub = { items: items, byId: byId, at: Date.now() };
+      if (ping.length) milanPubPing(ping);
+      console.log("[postpages] indexable", items.length, "from", Object.keys(allowed).length, "opted-in profiles");
+    } catch (e) { console.error("[postpages] refresh failed:", e.message); }
+  }
+  app.get("/post/:id", function (req, res) {
+    var x = milanPubLive() && milanPub.byId[String(req.params.id)];
+    res.set("Cache-Control", "public, max-age=300");
+    if (!x) { res.set("X-Robots-Tag", "noindex"); return res.status(404).type("html").send("<!doctype html><meta charset=utf-8><title>Post not available · MILAN</title><p>This post is not public. <a href=\"/\">Go to MILAN</a></p>"); }
+    var url = "https://milanlife.in/post/" + x.id, first = x.text.split("\n")[0];
+    var title = (first.length > 60 ? first.slice(0, 57) + "…" : first) + " · " + x.name + " on MILAN";
+    var desc = x.text.replace(/\s+/g, " ").slice(0, 155), iso = new Date(x.at).toISOString();
+    var ld = JSON.stringify({ "@context": "https://schema.org", "@type": "SocialMediaPosting", headline: first.slice(0, 110), articleBody: x.text, datePublished: iso, url: url, author: { "@type": "Person", name: x.name }, publisher: { "@type": "Organization", name: "MILAN Life", url: "https://milanlife.in" } }).replace(/</g, "\\u003c");
+    res.type("html").send('<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>' + milanEsc(title) + '</title><meta name="description" content="' + milanEsc(desc) + '"><link rel="canonical" href="' + url + '"><meta property="og:type" content="article"><meta property="og:title" content="' + milanEsc(title) + '"><meta property="og:description" content="' + milanEsc(desc) + '"><meta property="og:url" content="' + url + '"><script type="application/ld+json">' + ld + '</script><style>body{margin:0;background:#0b0b12;color:#eee;font:17px/1.6 system-ui,sans-serif}main{max-width:680px;margin:0 auto;padding:32px 20px}.a{color:#a78bfa;font-weight:600}.t{white-space:pre-wrap;margin:18px 0}.d{color:#888;font-size:14px}.c{display:inline-block;margin-top:24px;padding:12px 20px;border-radius:12px;background:linear-gradient(90deg,#7c3aed,#ec4899);color:#fff;text-decoration:none;font-weight:600}</style></head><body><main><div class="a">' + milanEsc(x.name) + '</div><div class="d">' + milanEsc(iso.slice(0, 10)) + ' · public post on MILAN</div><div class="t">' + milanEsc(x.text) + '</div><a class="c" href="/">Join MILAN, your data, your space</a></main></body></html>');
+  });
+  app.get("/sitemap-posts.xml", function (req, res) {
+    var body = (milanPubLive() ? milanPub.items : []).slice(0, 50000).map(function (x) { return "<url><loc>https://milanlife.in/post/" + x.id + "</loc><lastmod>" + new Date(x.at).toISOString() + "</lastmod></url>"; }).join("");
+    res.type("application/xml").set("Cache-Control", "public, max-age=300").send('<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">' + body + "</urlset>");
+  });
+  setTimeout(milanPubRefresh, 20000).unref(); setInterval(milanPubRefresh, 300000).unref();
   app.get("/api/posts", async function (req, res) {
     var d = userFrom(req);
     if (!d) return res.status(401).json({ error: "Please sign in again." });

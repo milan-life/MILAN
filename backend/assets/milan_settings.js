@@ -1,7 +1,7 @@
 /* MILAN settings API: settings live in user_settings (one JSON row per user) */
 module.exports = function (app, pool, jwt, JWT_SECRET, bcrypt) {
   var PRIV = { profileVisibility: ["public", "connections", "private"], defaultPostAudience: ["private", "connections", "public"], whoCanFriendRequest: ["everyone", "connections_of_connections", "noone"], whoCanMessage: ["everyone", "connections", "noone"] };
-  var DEF = { profile: { display_name: "", bio: "", website: "" }, account: { username: "", language: "en-US" }, privacy: { profileVisibility: "public", defaultPostAudience: "private", whoCanFriendRequest: "everyone", whoCanMessage: "everyone", searchableByEmail: false, showActivityStatus: true, showInPeopleDiscovery: true }, notifications: {}, blocked: [] };
+  var DEF = { profile: { display_name: "", bio: "", website: "" }, account: { username: "", language: "en-US" }, privacy: { showPostsOnGoogle: false, profileVisibility: "public", defaultPostAudience: "private", whoCanFriendRequest: "everyone", whoCanMessage: "everyone", searchableByEmail: false, showActivityStatus: true, showInPeopleDiscovery: true }, notifications: {}, blocked: [] };
   pool.query("CREATE TABLE IF NOT EXISTS user_settings (user_id INT PRIMARY KEY, data LONGTEXT NOT NULL, updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP)").catch(function (e) { console.error("user_settings table:", e.message); });
   function clone(o) { return JSON.parse(JSON.stringify(o)); }
   function wrap(fn) { return function (req, res) { Promise.resolve(fn(req, res)).catch(function (e) { console.error("settings:", req.method, req.originalUrl, e.message); if (!res.headersSent) res.status(500).json({ error: "Something went wrong. Please try again." }); }); }; }
@@ -42,7 +42,7 @@ module.exports = function (app, pool, jwt, JWT_SECRET, bcrypt) {
   app.put("/api/settings/privacy", wrap(async function (req, res) {
     var u = await me(req, res); if (!u) return; var b = req.body || {}; var s = await load(u);
     for (var k in PRIV) { if (b[k] !== undefined) { if (PRIV[k].indexOf(b[k]) < 0) return res.status(400).json({ error: "Invalid value for " + k + "." }); s.privacy[k] = b[k]; } }
-    ["searchableByEmail", "showActivityStatus", "showInPeopleDiscovery", "profileLocked"].forEach(function (k) { if (b[k] !== undefined) s.privacy[k] = !!b[k]; });
+    ["searchableByEmail", "showActivityStatus", "showInPeopleDiscovery", "profileLocked", "showPostsOnGoogle"].forEach(function (k) { if (b[k] !== undefined) s.privacy[k] = !!b[k]; });
     await save(u, s); res.json({ ok: true, message: "Privacy saved." });
   }));
 
