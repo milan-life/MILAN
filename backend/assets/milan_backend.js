@@ -60,6 +60,28 @@ app.use(function (req, res, next) {
   }
   next();
 });
+/* MILAN-WATCHBOT: our own crawler. Every second it checks one MILAN page the way a search bot would (status, speed, title, noindex); problems are logged instantly, a summary every 5 minutes */
+setTimeout(function milanWatchBot() {
+  var https = require("https"), HOST = "milanlife.in", urls = [], i = 0, stat = { n: 0, ok: 0, bad: 0, ms: 0 }, lastSum = Date.now();
+  function get(u, cb) { var t0 = Date.now(); var q = https.get(u, { timeout: 15000, headers: { "User-Agent": "MILAN-Watch/1.0 (+https://milanlife.in)" } }, function (r) { var b = ""; r.setEncoding("utf8"); r.on("data", function (c) { if (b.length < 300000) b += c; }); r.on("end", function () { cb(r.statusCode, b, Date.now() - t0, r.headers); }); }); q.on("error", function () { cb(0, "", Date.now() - t0, {}); }); q.on("timeout", function () { q.destroy(); }); }
+  function load() { get("https://" + HOST + "/sitemap-pages.xml?w=" + Date.now(), function (st, xml) { if (st === 200) { var l = []; xml.replace(/<loc>([^<]+)<\/loc>/g, function (m, u) { l.push(u.trim()); return m; }); if (l.length) urls = l; } console.log("[watch] loaded", urls.length, "pages, checking one per second"); }); }
+  load(); setInterval(load, 3600000).unref();
+  setInterval(function () {
+    if (!urls.length) return;
+    var u = urls[i++ % urls.length];
+    get(u, function (st, html, ms, h) {
+      stat.n++; stat.ms += ms;
+      var p = []; if (st !== 200) p.push("status " + st);
+      if (ms > 1500) p.push("slow " + ms + "ms");
+      if (st === 200) {
+        if (!/<title>[^<]{5,}<\/title>/i.test(html)) p.push("no title");
+        if (/<meta[^>]+name=["']robots["'][^>]+noindex/i.test(html) || /noindex/i.test(String(h["x-robots-tag"] || ""))) p.push("noindex");
+      }
+      if (p.length) { stat.bad++; console.log("[watch] PROBLEM", u.replace("https://" + HOST, "") || "/", p.join(", ")); } else stat.ok++;
+      if (Date.now() - lastSum > 300000) { console.log("[watch] 5min: checked", stat.n, "ok", stat.ok, "problems", stat.bad, "avg", Math.round(stat.ms / Math.max(stat.n, 1)) + "ms"); stat = { n: 0, ok: 0, bad: 0, ms: 0 }; lastSum = Date.now(); }
+    });
+  }, 1000).unref();
+}, 90000).unref();
 /* MILAN-VISIBILITY: robots.txt with sitemaps, llms.txt for AI assistants, IndexNow key */
 /* MILAN-NOINDEX-AUTO: auto-generated live/city/country pages stay open but are kept out of search results */
 app.use(function (req, res, next) { if (/^\/(live|city|country)(\/|$)/.test(req.path)) res.set("X-Robots-Tag", "noindex, follow"); next(); });
