@@ -52,6 +52,32 @@ app.use(function (req, res, next) { if (/^\/(live|city|country)(\/|$)/.test(req.
 app.get("/robots.txt", function (req, res) { res.type("text/plain").set("Cache-Control", "public, max-age=3600").sendFile(require("path").join(__dirname, "../../frontend/robots.txt")); });
 app.get("/llms.txt", function (req, res) { res.type("text/plain").set("Cache-Control", "public, max-age=3600").sendFile(require("path").join(__dirname, "../../frontend/llms.txt")); });
 app.get("/427264f9f0f3467c2c35b97dd6752780.txt", function (req, res) { res.type("text/plain").send("427264f9f0f3467c2c35b97dd6752780"); });
+/* MILAN-INDEXNOW-SEO: after each start, tell IndexNow (Bing, Yandex, Naver, Seznam, Yep) about new or changed SEO pages only */
+setTimeout(function milanIndexNowSeo() {
+  var https = require("https"), fs = require("fs"), pth = require("path");
+  var KEY = "427264f9f0f3467c2c35b97dd6752780", HOST = "milanlife.in", STATE = pth.join(require("os").homedir(), ".milan-indexnow.json");
+  function get(u, cb) { var q = https.get(u, { timeout: 20000 }, function (r) { var b = ""; r.setEncoding("utf8"); r.on("data", function (c) { b += c; }); r.on("end", function () { cb(r.statusCode, b); }); }); q.on("error", function () { cb(0, ""); }); q.on("timeout", function () { q.destroy(); }); }
+  function run(st, xml) {
+    if (st !== 200) return console.log("[indexnow] sitemap status", st);
+    var locs = []; xml.replace(/<loc>([^<]+)<\/loc>/g, function (m, u) { locs.push(u.trim()); return m; });
+    var seen = {}; try { seen = JSON.parse(fs.readFileSync(STATE, "utf8")); } catch (e) {}
+    var front = pth.join(__dirname, "../../frontend/seo/"), now = {}, send = [];
+    locs.forEach(function (u) {
+      var slug = u.replace(/^https?:\/\/[^\/]+\/?/, "").replace(/\/$/, "").split("?")[0], stamp = "1";
+      try { stamp = String(fs.statSync(front + slug + ".html").mtimeMs); } catch (e) {}
+      now[u] = stamp; if (seen[u] !== stamp) send.push(u);
+    });
+    if (!send.length) return console.log("[indexnow] nothing new, pages", locs.length);
+    var body = JSON.stringify({ host: HOST, key: KEY, keyLocation: "https://" + HOST + "/" + KEY + ".txt", urlList: send.slice(0, 10000) });
+    var rq = https.request("https://api.indexnow.org/indexnow", { method: "POST", headers: { "Content-Type": "application/json; charset=utf-8", "Content-Length": Buffer.byteLength(body) }, timeout: 20000 }, function (r) {
+      r.resume();
+      console.log("[indexnow] sent", send.length, "of", locs.length, "status", r.statusCode);
+      if (r.statusCode === 200 || r.statusCode === 202) { try { fs.writeFileSync(STATE, JSON.stringify(now)); } catch (e) {} }
+    });
+    rq.on("error", function (e) { console.log("[indexnow] error", e.code || e.message); }); rq.on("timeout", function () { rq.destroy(); }); rq.end(body);
+  }
+  get("https://" + HOST + "/sitemap-pages.xml?v=" + Date.now(), function (st, xml) { if (st === 200) return run(st, xml); get("https://" + HOST + "/sitemap-pages.xml", run); });
+}, 60000).unref();
 /* SEO: canonical URL redirects + security headers (runs before static files) */
 var SEO_FRONT = path.join(__dirname, "../../frontend");
 var SEO_CLEAN = new Set();
