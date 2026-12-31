@@ -33,6 +33,8 @@ import com.google.mlkit.vision.barcode.BarcodeScanning
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.label.ImageLabeling
 import com.google.mlkit.vision.label.defaults.ImageLabelerOptions
+import com.google.mlkit.common.model.LocalModel
+import com.google.mlkit.vision.label.custom.CustomImageLabelerOptions
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -50,6 +52,8 @@ object LensNav { val open = mutableStateOf(false) }
 private fun lensOwner(c: Context?): LifecycleOwner? = when (c) { is LifecycleOwner -> c; is ContextWrapper -> lensOwner(c.baseContext); else -> null }
 
 private data class LensQr(val raw: String, val url: String?)
+private fun lensName(t: String): String = t.split(",").first().trim().replaceFirstChar { it.uppercase() }
+
 private data class LensInfo(val title: String, val text: String, val page: String?)
 
 private suspend fun lensWiki(label: String): LensInfo? = withContext(Dispatchers.IO) {
@@ -87,11 +91,12 @@ fun MilanLensScreen(onClose: () -> Unit) {
             val owner = lensOwner(ctx)
             val scanner = remember { BarcodeScanning.getClient() }
             val labeler = remember { ImageLabeling.getClient(ImageLabelerOptions.Builder().setConfidenceThreshold(0.6f).build()) }
+            val deep = remember { ImageLabeling.getClient(CustomImageLabelerOptions.Builder(LocalModel.Builder().setAssetFilePath("lens/efficientnet_lite0_int8_2.tflite").build()).setConfidenceThreshold(0.3f).setMaxResultCount(3).build()) }
             val exec = remember { Executors.newSingleThreadExecutor() }
             DisposableEffect(Unit) {
                 onDispose {
                     try { ProcessCameraProvider.getInstance(ctx).get().unbindAll() } catch (e: Exception) {}
-                    try { scanner.close(); labeler.close() } catch (e: Exception) {}
+                    try { scanner.close(); labeler.close(); deep.close() } catch (e: Exception) {}
                     exec.shutdown()
                 }
             }
@@ -119,10 +124,13 @@ fun MilanLensScreen(onClose: () -> Unit) {
                                 }
                             }.addOnCompleteListener {
                                 if (qr != null) proxy.close()
-                                else labeler.process(img).addOnSuccessListener { ls ->
-                                    val top = ls.maxByOrNull { it.confidence }
-                                    label = top?.let { it.text to it.confidence }
-                                }.addOnCompleteListener { proxy.close() }
+                                else {
+                                    fun base() { labeler.process(img).addOnSuccessListener { ls -> val top = ls.maxByOrNull { it.confidence }; label = top?.let { it.text to it.confidence } }.addOnCompleteListener { proxy.close() } }
+                                    deep.process(img).addOnSuccessListener { ds ->
+                                        val dt = ds.maxByOrNull { it.confidence }
+                                        if (dt != null && dt.confidence >= 0.45f) { label = lensName(dt.text) to dt.confidence; proxy.close() } else base()
+                                    }.addOnFailureListener { base() }
+                                }
                             }
                         }
                         prov.unbindAll()
