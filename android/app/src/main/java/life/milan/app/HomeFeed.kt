@@ -35,6 +35,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import android.view.TextureView
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
