@@ -465,6 +465,7 @@ object Api {
     suspend fun inviteMe(): JSONObject = JSONObject(call("/api/invite/me"))
     suspend fun register(body: JSONObject): String = call("/api/auth/register", "POST", body)
     suspend fun emailCheck(email: String): JSONObject = JSONObject(call("/api/auth/email-check?email=" + enc(email), auth = false))
+    suspend fun lensIdentify(image: String): JSONObject = JSONObject(call("/api/lens/identify", "POST", JSONObject().put("image", image)))
 
     suspend fun registerDevice(x: String, y: String): String {
         val jwk = JSONObject().put("kty", "EC").put("crv", "P-256").put("x", x).put("y", y)

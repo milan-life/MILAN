@@ -1,5 +1,6 @@
 package life.milan.app
 
+import kotlinx.coroutines.launch
 import android.Manifest
 import android.content.Context
 import android.content.ContextWrapper
@@ -69,6 +70,16 @@ private suspend fun lensWiki(label: String): LensInfo? = withContext(Dispatchers
 }
 
 @androidx.annotation.OptIn(ExperimentalGetImage::class)
+private suspend fun lensWikiSearch(q: String, fallback: String): LensInfo? = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+    val key = try {
+        val c = java.net.URL("https://en.wikipedia.org/w/rest.php/v1/search/page?limit=1&q=" + java.net.URLEncoder.encode(q, "UTF-8")).openConnection() as java.net.HttpURLConnection
+        c.setRequestProperty("User-Agent", "MILAN-Lens/1.0 (https://milanlife.in)"); c.connectTimeout = 6000; c.readTimeout = 6000
+        val t = c.inputStream.bufferedReader().use { it.readText() }
+        org.json.JSONObject(t).optJSONArray("pages")?.optJSONObject(0)?.optString("title", "") ?: ""
+    } catch (e: Exception) { "" }
+    lensWiki(if (key.isNotBlank()) key else fallback)
+}
+
 @Composable
 fun MilanLensScreen(onClose: () -> Unit) {
     BackHandler { onClose() }
@@ -81,6 +92,40 @@ fun MilanLensScreen(onClose: () -> Unit) {
     var stable by remember { mutableStateOf<String?>(null) }
     var info by remember { mutableStateOf<LensInfo?>(null) }
     var loading by remember { mutableStateOf(false) }
+    var exact by remember { mutableStateOf<Pair<String, Float>?>(null) }
+    var exactInfo by remember { mutableStateOf<LensInfo?>(null) }
+    var checking by remember { mutableStateOf(false) }
+    var exactErr by remember { mutableStateOf<String?>(null) }
+    val pvRef = remember { arrayOfNulls<PreviewView>(1) }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    fun identify() {
+        val bmp = pvRef[0]?.bitmap
+        if (bmp == null) { exactErr = "Camera is not ready yet."; return }
+        checking = true; exactErr = null
+        scope.launch {
+            try {
+                val b64 = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                    val f = 1024f / maxOf(bmp.width, bmp.height)
+                    val sm = if (f < 1f) android.graphics.Bitmap.createScaledBitmap(bmp, (bmp.width * f).toInt(), (bmp.height * f).toInt(), true) else bmp
+                    val bo = java.io.ByteArrayOutputStream()
+                    sm.compress(android.graphics.Bitmap.CompressFormat.JPEG, 80, bo)
+                    android.util.Base64.encodeToString(bo.toByteArray(), android.util.Base64.NO_WRAP)
+                }
+                val j = Api.lensIdentify(b64)
+                val best = j.optString("best", "")
+                if (best.isBlank() || best == "null") exactErr = "Could not recognise this. Try a closer photo."
+                else {
+                    exact = best to (j.optDouble("confidence", 0.0) / 100.0).toFloat()
+                    exactInfo = null
+                    var ctxw = ""
+                    val arr = j.optJSONArray("labels")
+                    if (arr != null) for (i in 0 until arr.length()) { val n = arr.optJSONObject(i)?.optString("name", "") ?: ""; if (n.isNotBlank() && n != best) { ctxw = n; break } }
+                    exactInfo = lensWikiSearch((best + " " + ctxw).trim(), best)
+                }
+            } catch (e: Exception) { exactErr = "Could not identify right now. Please try again." }
+            checking = false
+        }
+    }
     LaunchedEffect(label?.first) {
         val l = label?.first ?: return@LaunchedEffect
         delay(1200)
@@ -101,7 +146,7 @@ fun MilanLensScreen(onClose: () -> Unit) {
                 }
             }
             AndroidView(modifier = Modifier.fillMaxSize(), factory = { c ->
-                val pv = PreviewView(c)
+                val pv = PreviewView(c).also { pvRef[0] = it }
                 val fut = ProcessCameraProvider.getInstance(c)
                 fut.addListener({
                     try {
@@ -152,6 +197,7 @@ fun MilanLensScreen(onClose: () -> Unit) {
         if (granted) Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding().padding(12.dp).clip(RoundedCornerShape(20.dp)).background(Color(0xEE14121C)).padding(16.dp)) {
             val q = qr
             val l = label
+            val ex = exact
             if (q != null) {
                 Text("QR code", color = Color(0xFFA78BFA), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                 val link = q.url
@@ -169,6 +215,17 @@ fun MilanLensScreen(onClose: () -> Unit) {
                     Text(q.raw, color = Color.White, fontSize = 15.sp, maxLines = 6, modifier = Modifier.padding(top = 4.dp))
                     OutlinedButton(onClick = { qr = null }, modifier = Modifier.padding(top = 12.dp)) { Text("Scan again") }
                 }
+            } else if (ex != null) {
+                Text("MILAN Lens says", color = Color(0xFF34D399), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                Text(ex.first + "  " + (ex.second * 100).toInt() + "%", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                val ei = exactInfo
+                if (checking) Text("Finding information...", color = Color(0xFFBBBBBB), fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp))
+                else if (ei != null && ei.text.isNotBlank()) Text(ei.text, color = Color(0xFFDDDDDD), fontSize = 14.sp, maxLines = 5, modifier = Modifier.padding(top = 6.dp))
+                Row(Modifier.padding(top = 10.dp)) {
+                    val pg = ei?.page
+                    if (pg != null && !checking) { Button(onClick = { ChameleonNav.openUrl(pg); onClose() }) { Text("Read more") }; Spacer(Modifier.width(8.dp)) }
+                    OutlinedButton(onClick = { exact = null; exactInfo = null; exactErr = null }) { Text("Scan again") }
+                }
             } else if (l != null) {
                 Text("Looks like", color = Color(0xFFA78BFA), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                 Text(l.first + "  " + (l.second * 100).toInt() + "%", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
@@ -181,7 +238,13 @@ fun MilanLensScreen(onClose: () -> Unit) {
                 }
             } else {
                 Text("Point the camera at an object or a QR code", color = Color.White, fontSize = 15.sp)
-                Text("Recognised on your phone. Photos never leave it.", color = Color(0xFFBBBBBB), fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
+                Text("Quick guess runs on your phone.", color = Color(0xFFBBBBBB), fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
+            }
+            if (q == null && ex == null) {
+                Button(onClick = { if (!checking) identify() }, enabled = !checking, modifier = Modifier.padding(top = 12.dp).fillMaxWidth()) { Text(if (checking) "Identifying..." else "🔍 Identify exactly") }
+                Text("Sends this one photo to MILAN for a precise check. It is never stored.", color = Color(0xFF9CA3AF), fontSize = 11.sp, modifier = Modifier.padding(top = 4.dp))
+                val er = exactErr
+                if (er != null) Text(er, color = Color(0xFFF87171), fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
             }
         }
     }
