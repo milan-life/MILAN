@@ -247,6 +247,7 @@ try { require("./milan_markets.js")(app, function () { return { spMe: spMe, pfRe
 try { require("./milan_notify.js")(app, function () { return { pool: pool, jwt: jwt, secret: JWT_SECRET }; }); } catch (e) { console.error("MILAN notify disabled:", e && e.message); }
 try { require("./milan_speed.js")(app); } catch (e) { console.error("MILAN speed disabled:", e && e.message); }
 try { require("./milan_views.js")(app, function () { return { pool: pool, jwt: jwt, secret: JWT_SECRET }; }); } catch (e) { console.error("MILAN views disabled:", e && e.message); }
+try { require("./milan_lens.js")(app, function () { return { jwt: jwt, secret: JWT_SECRET }; }); } catch (e) { console.error("MILAN lens disabled:", e && e.message); } /* MILAN-LENS */
 app.use(express.urlencoded({ extended: true }));
 /* MILAN-HOME-LIVE: the home page links only crypto pages whose live price is answering, so no visitor or crawler lands on a paused coin page */
 var __homeCache = { m: 0, src: "", key: "", out: "" };
