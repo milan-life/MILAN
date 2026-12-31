@@ -12,10 +12,10 @@ android {
         applicationId = "life.milan.app"
         manifestPlaceholders["MAPS_API_KEY"] = System.getenv("MAPS_API_KEY") ?: ""
         minSdk = 24
-        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
+        ndk { abiFilters += listOf("arm64-v8a") }
         targetSdk = 34
-        versionCode = 212
-        versionName = "1.40.79"
+        versionCode = 213
+        versionName = "1.40.80"
     }
     signingConfigs {
         create("release") {
@@ -51,9 +51,8 @@ dependencies {
     implementation("androidx.camera:camera-camera2:1.4.2")
     implementation("androidx.camera:camera-lifecycle:1.4.2")
     implementation("androidx.camera:camera-view:1.4.2")
-    implementation("com.google.mlkit:barcode-scanning:17.3.0")
-    implementation("com.google.mlkit:image-labeling:17.0.9")
-    implementation("com.google.mlkit:image-labeling-custom:17.0.3")
+    implementation("com.google.android.gms:play-services-mlkit-barcode-scanning:18.3.1")
+    implementation("com.google.android.gms:play-services-mlkit-image-labeling:16.0.8")
     implementation("androidx.webkit:webkit:1.12.1")
     implementation(platform("androidx.compose:compose-bom:2025.12.00"))
     implementation("androidx.profileinstaller:profileinstaller:1.3.1")
