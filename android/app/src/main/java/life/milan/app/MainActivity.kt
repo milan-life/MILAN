@@ -134,11 +134,11 @@ fun MainScreen(onAuthFail: () -> Unit, onLogout: () -> Unit) {
     val drawer = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
     /* MILAN-INSTANT-NAV: any option closes every open screen first */
-    fun clearOverlays() { ShopNav.open.value = false; OndcNav.close(); GamesNav.open.value = false; notifOpen = false; settingsOpen = false; openUser = null; StorageNav.open.value = false; NotifPrefs.open.value = false; AiNav.open.value = false; TravelNav.open.value = false; MusicNav.open.value = false; ChameleonNav.open.value = false; VerifyNav.open.value = false }
+    fun clearOverlays() { LensNav.open.value = false; ShopNav.open.value = false; OndcNav.close(); GamesNav.open.value = false; notifOpen = false; settingsOpen = false; openUser = null; StorageNav.open.value = false; NotifPrefs.open.value = false; AiNav.open.value = false; TravelNav.open.value = false; MusicNav.open.value = false; ChameleonNav.open.value = false; VerifyNav.open.value = false }
     var globalBusy by remember { mutableStateOf(false) }
     val globalPull = rememberPullToRefreshState()
     val globalHaptic = androidx.compose.ui.platform.LocalHapticFeedback.current
-    val globalPullOn = !GamesNav.open.value && !AiNav.open.value && !ChameleonNav.open.value && !TravelNav.open.value && !MarketsNav.open.value && !MusicNav.open.value && !VerifyNav.open.value && !ShopNav.open.value && OndcNav.item.value == null && !OndcNav.orders.value
+    val globalPullOn = !GamesNav.open.value && !LensNav.open.value && !AiNav.open.value && !ChameleonNav.open.value && !TravelNav.open.value && !MarketsNav.open.value && !MusicNav.open.value && !VerifyNav.open.value && !ShopNav.open.value && OndcNav.item.value == null && !OndcNav.orders.value
     LaunchedEffect(globalBusy) {
         if (globalBusy) {
             FeedNav.refresh.intValue++; RefreshNav.tick.intValue++
@@ -173,7 +173,7 @@ fun MainScreen(onAuthFail: () -> Unit, onLogout: () -> Unit) {
     }
     ModalNavigationDrawer(
             /* MILAN-DRAWER-NOSWIPE: no swipe-to-open while a full-screen tool is open, so pages scroll freely */
-            gesturesEnabled = drawer.isOpen || !(GamesNav.open.value || ChameleonNav.open.value || MusicNav.open.value || TravelNav.open.value || AiNav.open.value || VerifyNav.open.value),drawerState = drawer, drawerContent = {
+            gesturesEnabled = drawer.isOpen || !(GamesNav.open.value || LensNav.open.value || ChameleonNav.open.value || MusicNav.open.value || TravelNav.open.value || AiNav.open.value || VerifyNav.open.value),drawerState = drawer, drawerContent = {
         MilanDrawer(me) { what ->
             DrawerNav.close.intValue++
             fun go(t: Int) { tab = t; clearOverlays() }
@@ -192,6 +192,7 @@ fun MainScreen(onAuthFail: () -> Unit, onLogout: () -> Unit) {
                 "travel" -> { go(tab); TravelNav.open.value = true }
                 "music" -> { go(tab); MusicNav.open.value = true }
                 "chameleon" -> { go(tab); ChameleonNav.open.value = true }
+                "lens" -> { go(tab); LensNav.open.value = true }
                 "games" -> { go(tab); GamesNav.open.value = true }
                 "verify" -> { go(tab); VerifyNav.open.value = true }
                 else -> {
@@ -213,14 +214,14 @@ fun MainScreen(onAuthFail: () -> Unit, onLogout: () -> Unit) {
         /* MILAN-TABLET: tablets get a side rail and a centred content column */
         val wideUi = LocalConfiguration.current.smallestScreenWidthDp >= 600
         Row(Modifier.fillMaxSize().background(Bg)) {
-            if (wideUi && !ChameleonNav.open.value) MilanRail(tab) { tab = it; clearOverlays() }
+            if (wideUi && !ChameleonNav.open.value && !LensNav.open.value) MilanRail(tab) { tab = it; clearOverlays() }
             Column(Modifier.weight(1f).fillMaxHeight().background(Bg)) {
-            if (tab != 1 && !ChameleonNav.open.value) MilanTopBar(unread, onHeart = { clearOverlays(); notifOpen = true; unread = 0 }, onMenu = { scope.launch { drawer.open() } })
-            if (tab == 0 && !notifOpen && !settingsOpen && !ChameleonNav.open.value) StoriesRow(me, onAuthFail)
-            if (tab == 0 && !notifOpen && !settingsOpen && !ChameleonNav.open.value) LiveNowRow()
+            if (tab != 1 && !ChameleonNav.open.value && !LensNav.open.value) MilanTopBar(unread, onHeart = { clearOverlays(); notifOpen = true; unread = 0 }, onMenu = { scope.launch { drawer.open() } })
+            if (tab == 0 && !notifOpen && !settingsOpen && !ChameleonNav.open.value && !LensNav.open.value) StoriesRow(me, onAuthFail)
+            if (tab == 0 && !notifOpen && !settingsOpen && !ChameleonNav.open.value && !LensNav.open.value) LiveNowRow()
             Box(Modifier.weight(1f).fillMaxWidth().pullToRefresh(isRefreshing = globalBusy, state = globalPull, enabled = globalPullOn, onRefresh = { globalHaptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress); globalBusy = true })) {
                 val reelMode = remember { intArrayOf(0) }.also { if (tab <= 1) it[0] = tab }[0]
-                val reelActive = !GamesNav.open.value && tab <= 1 && !notifOpen && !settingsOpen && !drawer.isOpen && openUser == null && !StorageNav.open.value && !AiNav.open.value && !NotifPrefs.open.value && !TravelNav.open.value && !MusicNav.open.value && !ChameleonNav.open.value && !VerifyNav.open.value && !StoryNav.open.value
+                val reelActive = !GamesNav.open.value && !LensNav.open.value && tab <= 1 && !notifOpen && !settingsOpen && !drawer.isOpen && openUser == null && !StorageNav.open.value && !AiNav.open.value && !NotifPrefs.open.value && !TravelNav.open.value && !MusicNav.open.value && !ChameleonNav.open.value && !VerifyNav.open.value && !StoryNav.open.value
                 key(reelMode) { if (reelMode == 0) HomeFeed(active = reelActive, onAuthFail = onAuthFail) else ReelsScreen(active = reelActive, showHeader = false, onAuthFail = onAuthFail) }
                 AnimatedContent(targetState = tab, modifier = if (wideUi && tab != 1) Modifier.fillMaxSize().wrapContentWidth(Alignment.CenterHorizontally).widthIn(max = 760.dp) else Modifier.fillMaxSize(), transitionSpec = { milanScreenSpec(initialState, targetState) }, label = "tabs") { t ->
                     androidx.compose.runtime.key(RefreshNav.tick.intValue) { when (t) {
@@ -249,9 +250,10 @@ fun MainScreen(onAuthFail: () -> Unit, onLogout: () -> Unit) {
                 MilanOverlay(notifOpen) { androidx.compose.runtime.key(RefreshNav.tick.intValue) { NotificationsScreen(onAuthFail) { notifOpen = false } } }
                 openUser?.let { (d, n) -> androidx.compose.runtime.key(RefreshNav.tick.intValue) { ProfileView(d, n, d == me?.did, onAuthFail) { openUser = null } } }
                 MilanOverlay(ChameleonNav.open.value) { ChameleonScreen { ChameleonNav.open.value = false } }
+                MilanOverlay(LensNav.open.value) { MilanLensScreen { LensNav.open.value = false } }
                 PullToRefreshDefaults.Indicator(state = globalPull, isRefreshing = globalBusy, modifier = Modifier.align(Alignment.TopCenter), containerColor = MT.c(0xFF1A1530), color = MT.c(0xFF22D3EE))
             }
-            if (!ChameleonNav.open.value && !wideUi) MilanBottomBar(tab, me) { tab = it; clearOverlays() }
+            if (!ChameleonNav.open.value && !LensNav.open.value && !wideUi) MilanBottomBar(tab, me) { tab = it; clearOverlays() }
         }
         }
     }
