@@ -55,12 +55,18 @@ private suspend fun latestRelease(): Rel? = withContext(Dispatchers.IO) {
             if (!resp.isSuccessful) return@withContext null
             val j = JSONObject(resp.body?.string() ?: return@withContext null)
             val assets = j.optJSONArray("assets") ?: return@withContext null
+            /* MILAN-ONE-APK: version from the release tag, file milanlife.apk; MILAN-xxx.apk only as a fallback */
+            val tagCode = Regex("-b(\\d+)$").find(j.optString("tag_name"))?.groupValues?.get(1)?.toIntOrNull()
+            var best: Rel? = null
             for (i in 0 until assets.length()) {
-                val a = assets.getJSONObject(i)
-                val m = Regex("^MILAN-(\\d+)\\.apk$").find(a.optString("name")) ?: continue
-                return@withContext Rel(m.groupValues[1].toInt(), j.optString("tag_name").removePrefix("v"), a.optString("browser_download_url").ifEmpty { "https://milanlife.in/dl/" + a.optString("name") }, j.optString("body").trim(), a.optLong("size") / 1048576f)
+                val a = assets.getJSONObject(i); val n = a.optString("name")
+                val code = if (n == "milanlife.apk") tagCode else Regex("^MILAN-(\\d+)\\.apk$").find(n)?.groupValues?.get(1)?.toIntOrNull()
+                if (code == null) continue
+                val r = Rel(code, j.optString("tag_name").removePrefix("v"), a.optString("browser_download_url").ifEmpty { "https://milanlife.in/dl/" + n }, j.optString("body").trim(), a.optLong("size") / 1048576f)
+                if (n == "milanlife.apk") return@withContext r
+                if (best == null) best = r
             }
-            null
+            best
         }
     } catch (e: Exception) { null }
 }

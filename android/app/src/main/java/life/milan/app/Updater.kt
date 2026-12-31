@@ -29,13 +29,17 @@ object Updater {
                 if (!r.isSuccessful) return@withContext null
                 val o = JSONObject(r.body?.string() ?: return@withContext null)
                 val assets = o.optJSONArray("assets") ?: return@withContext null
+                /* MILAN-ONE-APK: the version comes from the release tag (v1.40.79-b212); the file is milanlife.apk, the old MILAN-212.apk name is only a fallback */
+                val tagCode = Regex("-b(\\d+)$").find(o.optString("tag_name"))?.groupValues?.get(1)?.toIntOrNull()
+                var pick: Pair<Int, String>? = null
                 for (i in 0 until assets.length()) {
-                    val a = assets.getJSONObject(i)
-                    val m = Regex("^MILAN-(\\d+)\\.apk$").find(a.optString("name")) ?: continue
-                    val code = m.groupValues[1].toInt()
-                    if (code > BuildConfig.VERSION_CODE) return@withContext AppUpdate(code, o.optString("name"), a.optString("browser_download_url"))
+                    val a = assets.getJSONObject(i); val n = a.optString("name")
+                    if (n == "milanlife.apk" && tagCode != null) { pick = tagCode to a.optString("browser_download_url"); break }
+                    val m = Regex("^MILAN-(\\d+)\\.apk$").find(n) ?: continue
+                    if (pick == null) pick = m.groupValues[1].toInt() to a.optString("browser_download_url")
                 }
-                null
+                val got = pick ?: return@withContext null
+                if (got.first > BuildConfig.VERSION_CODE) AppUpdate(got.first, o.optString("name"), got.second) else null
             }
         } catch (e: Exception) { null }
     }
