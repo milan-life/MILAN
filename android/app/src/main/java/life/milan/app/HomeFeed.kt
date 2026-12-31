@@ -160,7 +160,8 @@ fun HomeFeed(active: Boolean, onAuthFail: () -> Unit) {
     LaunchedEffect(active, tapped) { player.playWhenReady = active && playId.isNotEmpty() && (SpView.autoOk(ctx) || tapped == playId) }
     LaunchedEffect(muted) { player.volume = if (muted) 0f else 1f }
     Box(Modifier.fillMaxSize().background(Bg)) {
-        if (feed.isEmpty()) Text(if (!loaded) "Loading posts..." else if (err.isNotEmpty()) err else "No posts yet. Follow people to see their posts here.", color = Muted, modifier = Modifier.align(Alignment.Center).padding(24.dp))
+        if (feed.isEmpty() && !loaded) FeedSkeleton()
+        else if (feed.isEmpty()) Text(if (err.isNotEmpty()) err else "No posts yet. Follow people to see their posts here.", color = Muted, modifier = Modifier.align(Alignment.Center).padding(24.dp))
         else LazyColumn(state = listState, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 96.dp)) {
             items(feed, key = { it.id }) { p ->
                 Box(Modifier.milanFeedFx(p.id, listState).then(if (p.isVideo && tapped != p.id && !SpView.autoOk(ctx)) Modifier.clickable { tapped = p.id } else Modifier)) {
@@ -188,8 +189,12 @@ private fun FeedPost(p: Post, playing: Boolean, player: ExoPlayer, vsize: VideoS
     var popLiked by remember(p.id) { mutableStateOf(true) }
     val bump = remember(p.id) { Animatable(1f) }
     val spin = remember(p.id) { Animatable(0f) }
+    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
+    var tilt by remember(p.id) { mutableFloatStateOf(0f) }
+    var capOpen by remember(p.id) { mutableStateOf(false) }
     val doLike: () -> Unit = {
         val now = !liked; liked = now; likes = (likes + if (now) 1 else -1).coerceAtLeast(0)
+        haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
         scope.launch { bump.snapTo(0.6f); bump.animateTo(1f, spring(dampingRatio = 0.3f, stiffness = 500f)) }
         scope.launch {
             try { val r = Api.like(p.id); liked = r.first; likes = r.second }
@@ -197,7 +202,8 @@ private fun FeedPost(p: Post, playing: Boolean, player: ExoPlayer, vsize: VideoS
         }
     }
     val doubleTap: () -> Unit = {
-        popLiked = !liked; doLike()
+        popLiked = true; tilt = (-14..14).random().toFloat()
+        if (!liked) doLike() else haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
         scope.launch { pop.snapTo(0f); pop.animateTo(1.15f, spring(dampingRatio = 0.45f, stiffness = 380f)); delay(380); pop.animateTo(0f, tween(220)) }
     }
     val openUser: () -> Unit = { TagNav.user.value = p.did to p.name }
@@ -226,14 +232,14 @@ private fun FeedPost(p: Post, playing: Boolean, player: ExoPlayer, vsize: VideoS
             if (p.mine) ReelDelete(p.id) { onGone() }
             IconButton(onClick = onMore) { MIcon(Icons.Rounded.MoreVert, contentDescription = "More", tint = MT.fg) }
         }
-        Box(Modifier.fillMaxWidth().aspectRatio(if (p.isVideo) 0.6f else 0.8f).clipToBounds().background(Color.Black).pointerInput(p.id) {
+        Box(Modifier.fillMaxWidth().aspectRatio(0.8f).clipToBounds().background(Color.Black).pointerInput(p.id) {
             detectTapGestures(onTap = { if (p.isVideo) onMute() }, onDoubleTap = { doubleTap() })
         }) {
             if (p.isImage) {
                 if (p.carousel.isNotEmpty()) SlidePager(p, Modifier.fillMaxSize())
-                else AsyncImage(model = Api.mediaUrl(p), contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                else AsyncImage(model = coil.request.ImageRequest.Builder(ctx).data(Api.mediaUrl(p)).crossfade(250).build(), contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
             } else {
-                AsyncImage(model = "https://milanlife.in/api/thumb/${p.id}.jpg", contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                AsyncImage(model = coil.request.ImageRequest.Builder(ctx).data("https://milanlife.in/api/thumb/${p.id}.jpg").crossfade(250).build(), contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
                 if (playing) AndroidView(
                     factory = { c -> TextureView(c).also { tv -> player.setVideoTextureView(tv); tv.addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ -> feedCrop(v as TextureView, player.videoSize) } } },
                     update = { feedCrop(it, vsize) }, onRelease = { player.clearVideoTextureView(it) }, modifier = Modifier.fillMaxSize()
@@ -243,7 +249,7 @@ private fun FeedPost(p: Post, playing: Boolean, player: ExoPlayer, vsize: VideoS
                 }
             }
             if (pop.value > 0.01f) MIcon(if (popLiked) Icons.Rounded.Favorite else Icons.Outlined.FavoriteBorder, contentDescription = "Like", tint = if (popLiked) MT.c(0xFFEF4444) else Color.White,
-                modifier = Modifier.align(Alignment.Center).size(110.dp).graphicsLayer { scaleX = pop.value; scaleY = pop.value; alpha = pop.value.coerceIn(0f, 1f) })
+                modifier = Modifier.align(Alignment.Center).size(110.dp).graphicsLayer { scaleX = pop.value; scaleY = pop.value; alpha = pop.value.coerceIn(0f, 1f); rotationZ = tilt })
         }
         Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = doLike) {
@@ -273,11 +279,36 @@ private fun FeedPost(p: Post, playing: Boolean, player: ExoPlayer, vsize: VideoS
             Spacer(Modifier.weight(1f))
             ReelSaveButton(p.id)
         }
-        if (p.text.isNotEmpty()) Row(Modifier.padding(horizontal = 14.dp)) {
+        if (p.text.isNotEmpty()) Row(Modifier.padding(horizontal = 14.dp).clickable { capOpen = !capOpen }) {
             Text("$who ", color = MT.fg, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, modifier = Modifier.clickable { openUser() })
-            RichText(p.text, p.mentions, Color.White, 14.sp, 2, Modifier.weight(1f))
+            RichText(p.text, p.mentions, Color.White, 14.sp, if (capOpen) 40 else 2, Modifier.weight(1f))
         }
+        if (!capOpen && p.text.length > 90) Text("more", color = Muted, fontSize = 14.sp, modifier = Modifier.padding(start = 14.dp, top = 2.dp).clickable { capOpen = true })
+        if (p.comments > 0) Text(if (p.comments == 1) "View 1 comment" else "View all ${feedCount(p.comments)} comments", color = Muted, fontSize = 14.sp, modifier = Modifier.padding(start = 14.dp, top = 6.dp).clickable { onComments() })
         val t = feedAgo(p.createdAt)
         if (t.isNotEmpty()) Text(t, color = Muted, fontSize = 12.sp, modifier = Modifier.padding(start = 14.dp, top = 4.dp))
+    }
+}
+
+/* MILAN-FEED-SKELETON: a shimmering outline of posts while the feed loads, like Instagram */
+@Composable
+private fun FeedSkeleton() {
+    val tr = androidx.compose.animation.core.rememberInfiniteTransition(label = "sk")
+    val x by tr.animateFloat(initialValue = -700f, targetValue = 1600f, animationSpec = androidx.compose.animation.core.infiniteRepeatable(tween(1300, easing = androidx.compose.animation.core.LinearEasing)), label = "skx")
+    val br = Brush.linearGradient(listOf(MT.fg.copy(alpha = 0.06f), MT.fg.copy(alpha = 0.15f), MT.fg.copy(alpha = 0.06f)), start = androidx.compose.ui.geometry.Offset(x, 0f), end = androidx.compose.ui.geometry.Offset(x + 700f, 700f))
+    Column(Modifier.fillMaxSize()) {
+        repeat(2) {
+            Row(Modifier.padding(start = 12.dp, top = 10.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(38.dp).clip(CircleShape).background(br))
+                Column(Modifier.padding(start = 10.dp)) {
+                    Box(Modifier.size(120.dp, 12.dp).clip(RoundedCornerShape(6.dp)).background(br))
+                    Spacer(Modifier.height(6.dp))
+                    Box(Modifier.size(80.dp, 10.dp).clip(RoundedCornerShape(5.dp)).background(br))
+                }
+            }
+            Box(Modifier.fillMaxWidth().aspectRatio(0.8f).background(br))
+            Row(Modifier.padding(12.dp)) { repeat(3) { Box(Modifier.padding(end = 14.dp).size(26.dp).clip(CircleShape).background(br)) } }
+            Box(Modifier.padding(start = 12.dp, bottom = 20.dp).size(220.dp, 12.dp).clip(RoundedCornerShape(6.dp)).background(br))
+        }
     }
 }
