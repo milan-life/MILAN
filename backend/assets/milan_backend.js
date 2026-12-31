@@ -46,6 +46,17 @@ app.use(function (req, res, next) {
   }
   next();
 });
+/* MILAN-ATTENTION-METER: daily counts (IST) of crawler visits by bot, Googlebot by status and page, and Google search arrivals; kept 8 days in ~/.milan-botstats.json (counts only, no personal data) */
+var MILAN_BOTSTATS = (function () { try { return JSON.parse(require("fs").readFileSync(require("path").join(require("os").homedir(), ".milan-botstats.json"), "utf8")) || {}; } catch (e) { return {}; } })();
+function milanIstDay(off) { return new Date(Date.now() + 5.5 * 3600e3 - (off || 0) * 864e5).toISOString().slice(0, 10); }
+function milanBotStat(bot, fromGoogle, code, p) {
+  var d = milanIstDay(), s = MILAN_BOTSTATS[d] || (MILAN_BOTSTATS[d] = { bots: {}, gcode: {}, gpath: {}, fromGoogle: 0 });
+  if (fromGoogle) { s.fromGoogle++; return; }
+  if (!bot) return;
+  s.bots[bot] = (s.bots[bot] || 0) + 1;
+  if (/^Google/.test(bot)) { s.gcode[code] = (s.gcode[code] || 0) + 1; p = String(p || "/").slice(0, 120); if (s.gpath[p] || Object.keys(s.gpath).length < 200) s.gpath[p] = (s.gpath[p] || 0) + 1; }
+}
+setInterval(function () { try { var k = Object.keys(MILAN_BOTSTATS).sort(); while (k.length > 8) delete MILAN_BOTSTATS[k.shift()]; require("fs").writeFileSync(require("path").join(require("os").homedir(), ".milan-botstats.json"), JSON.stringify(MILAN_BOTSTATS)); } catch (e) {} }, 300000).unref();
 /* MILAN-BOTLOG: real-time log of search and AI crawler visits, and human visits arriving from Google search (path and country only, no IP for humans) */
 var MILAN_BOTS = /(Googlebot|Google-InspectionTool|GoogleOther|Storebot-Google|AdsBot-Google|bingbot|YandexBot|Applebot|DuckDuckBot|Baiduspider|GPTBot|OAI-SearchBot|ChatGPT-User|PerplexityBot|ClaudeBot|Claude-User|Amazonbot|meta-externalagent)/i;
 app.use(function (req, res, next) {
@@ -54,6 +65,7 @@ app.use(function (req, res, next) {
   if (m || g) {
     var t0 = Date.now(), cc = req.headers["cf-ipcountry"] || "-";
     res.on("finish", function () {
+      try { milanBotStat(m ? m[1] : "", g, res.statusCode, req.path); } catch (e) {}
       if (m) console.log("[bot]", m[1], res.statusCode, req.method, req.originalUrl.slice(0, 120), cc, req.headers["cf-connecting-ip"] || req.ip, (Date.now() - t0) + "ms");
       else console.log("[fromgoogle]", res.statusCode, req.originalUrl.slice(0, 120), cc);
     });
@@ -128,10 +140,21 @@ setTimeout(function milanGscReport() {
       table("Top searches", "What people typed when Google showed MILAN.", byImp.slice(0, 10)) +
       table("Fix the title: seen but not clicked", "MILAN is on page one here, but people skip it. A clearer title and description can turn these into clicks.", low) +
       table("Page-one edge: positions 8 to 20", "A stronger page and more links from other MILAN pages can move these onto page one.", edge) +
-      "<h3>Countries</h3><p>" + (topC.join(", ") || "None") + "</p><p><b>New this week:</b> " + (newC.join(", ") || "None") + "</p>" +
+      attention() + "<h3>Countries</h3><p>" + (topC.join(", ") || "None") + "</p><p><b>New this week:</b> " + (newC.join(", ") || "None") + "</p>" +
       "<p style=\"color:#888;font-size:12px\">Sent automatically by the MILAN server at 08:30 IST.</p></div>";
     var text = "MILAN Search report " + a + " to " + z + ": " + tot.clicks + " clicks, " + tot.impressions + " impressions. Low-click searches: " + low.length + ". Page-one edge: " + edge.length + ". New countries: " + (newC.join(", ") || "none") + ".";
     return { html: html, text: text };
+  }
+  function attention() {
+    var y = MILAN_BOTSTATS[milanIstDay(1)], y2 = MILAN_BOTSTATS[milanIstDay(2)];
+    if (!y) return "<h3>Google Attention Meter</h3><p style=\"color:#888\">No crawler data for yesterday yet. Counting started on 31 Dec 2026.</p>";
+    function gsum(x) { var n = 0; if (x) Object.keys(x.bots).forEach(function (b) { if (/^Google/.test(b)) n += x.bots[b]; }); return n; }
+    var g = gsum(y), g2 = gsum(y2);
+    var trend = y2 ? (g > g2 ? " (up from " + g2 + ")" : g < g2 ? " (down from " + g2 + ")" : " (same as the day before)") : "";
+    var codes = Object.keys(y.gcode).map(function (c) { return c + ": " + y.gcode[c]; }).join(", ") || "none";
+    var paths = Object.entries(y.gpath).sort(function (a, b) { return b[1] - a[1]; }).slice(0, 6).map(function (x) { return esc(x[0]) + " (" + x[1] + ")"; }).join(", ") || "none";
+    var all = Object.entries(y.bots).sort(function (a, b) { return b[1] - a[1]; }).map(function (x) { return esc(x[0]) + " " + x[1]; }).join(", ") || "none";
+    return "<h3>Google Attention Meter (yesterday)</h3><p style=\"font-size:16px\"><b>" + g + "</b> Googlebot visits" + trend + "</p><p>Server answers to Google: " + codes + "</p><p>Pages Google read most: " + paths + "</p><p>All crawlers: " + all + "</p><p>People who came from Google search: <b>" + (y.fromGoogle || 0) + "</b></p>";
   }
   function istDate() { return new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 10); }
   function lastSent() { try { return JSON.parse(fs.readFileSync(STATE, "utf8")).last || ""; } catch (e) { return ""; } }
