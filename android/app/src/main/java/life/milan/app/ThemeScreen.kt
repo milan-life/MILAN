@@ -65,9 +65,9 @@ object MT {
     private fun app(): Context? = try { Class.forName("android.app.ActivityThread").getMethod("currentApplication").invoke(null) as? Context } catch (e: Throwable) { null }
     val cur: MilanThemeDef get() {
         t?.let { return it }
-        val c = app() ?: return all[0]
-        val id = c.getSharedPreferences("milan_theme", Context.MODE_PRIVATE).getInt("id", 0)
-        return (all.firstOrNull { it.id == id } ?: all[0]).also { t = it }
+        val c = app() ?: return all[1]
+        val id = c.getSharedPreferences("milan_theme", Context.MODE_PRIVATE).getInt("id", 1)
+        return (all.firstOrNull { it.id == id } ?: all[1]).also { t = it }
     }
     val fg: Color get() = cur.fg
     fun c(v: Long): Color { val th = cur; if (th.id == 0) return Color(v); return cache.getOrPut(v) { map(v, th) } }

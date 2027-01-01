@@ -263,26 +263,20 @@ val MilanGradient = Brush.linearGradient(listOf(MT.c(0xFFF5D0A9), MT.c(0xFFC4B5F
 
 @Composable
 fun MilanTopBar(unread: Int, onHeart: () -> Unit, onMenu: () -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(36.dp).clip(CircleShape).background(MT.c(0xFF111426)), contentAlignment = Alignment.Center) {
-            Image(painterResource(R.drawable.milan_logo), contentDescription = null, modifier = Modifier.size(30.dp).milanLogoIn())
+    /* MILAN-IG-TOPBAR: open icons, no boxes, a bold wordmark, like Instagram; MILAN keeps its own colours */
+    Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Image(painterResource(R.drawable.milan_logo), contentDescription = null, modifier = Modifier.size(30.dp).milanLogoIn())
+        Text("MILAN", modifier = Modifier.padding(start = 8.dp).weight(1f), fontSize = 27.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.5).sp, style = TextStyle(brush = milanShimmerBrush()))
+        androidx.compose.material3.IconButton(onClick = onHeart) {
+            Box {
+                MIcon(Icons.Outlined.FavoriteBorder, contentDescription = "Notifications", tint = MT.fg, modifier = Modifier.size(27.dp))
+                if (unread > 0) Box(
+                    Modifier.align(Alignment.TopEnd).padding(start = 14.dp).size(if (unread > 9) 18.dp else 16.dp).clip(CircleShape).background(MT.c(0xFFEF4444)).border(1.5.dp, Bg, CircleShape),
+                    contentAlignment = Alignment.Center
+                ) { Text(if (unread > 9) "9+" else "$unread", color = androidx.compose.ui.graphics.Color.White, fontSize = 9.sp, fontWeight = FontWeight.Bold) }
+            }
         }
-        Text("MILAN", modifier = Modifier.padding(start = 10.dp).weight(1f), fontSize = 22.sp, fontWeight = FontWeight.Bold, style = TextStyle(brush = milanShimmerBrush()))
-        Box(
-            Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(MT.c(0xFF151827)).border(1.dp, MT.c(0x22FFFFFF), RoundedCornerShape(12.dp)).clickable { onHeart() },
-            contentAlignment = Alignment.Center
-        ) {
-            MIcon(Icons.Outlined.FavoriteBorder, contentDescription = "Notifications", tint = MT.fg)
-            if (unread > 0) Box(
-                Modifier.align(Alignment.TopEnd).padding(5.dp).size(17.dp).clip(CircleShape).background(MT.c(0xFFEF4444)),
-                contentAlignment = Alignment.Center
-            ) { Text(if (unread > 9) "9+" else "$unread", color = MT.fg, fontSize = 9.sp, fontWeight = FontWeight.Bold) }
-        }
-        Spacer(Modifier.width(8.dp))
-        Box(
-            Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(MT.c(0xFF151827)).border(1.dp, MT.c(0x22FFFFFF), RoundedCornerShape(12.dp)).clickable { onMenu() },
-            contentAlignment = Alignment.Center
-        ) { MIcon(Icons.Rounded.Menu, contentDescription = "Menu", tint = MT.fg) }
+        androidx.compose.material3.IconButton(onClick = onMenu) { MIcon(Icons.Rounded.Menu, contentDescription = "Menu", tint = MT.fg, modifier = Modifier.size(28.dp)) }
     }
 }
 
