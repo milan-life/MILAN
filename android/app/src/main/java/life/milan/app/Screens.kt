@@ -122,6 +122,9 @@ fun StoriesRow(me: Me?, onAuthFail: () -> Unit) {
     var users by remember { mutableStateOf<List<StoryUser>>(emptyList()) }
     /* MILAN-STORIES-ALL: after the people with stories, every other MILAN user, swipe left and right */
     var people by remember { mutableStateOf<List<Person>>(emptyList()) }
+    /* MILAN-STORY-FOLLOW: a follow badge on people you do not follow yet, one tap to follow */
+    var following by remember { mutableStateOf<Set<String>>(emptySet()) }
+    val fscope = androidx.compose.runtime.rememberCoroutineScope()
     var open by remember { mutableStateOf<StoryUser?>(null) }
     val sctx = androidx.compose.ui.platform.LocalContext.current
     val cachedMe = remember { MeCache.read(sctx) }
@@ -129,6 +132,7 @@ fun StoriesRow(me: Me?, onAuthFail: () -> Unit) {
     LaunchedEffect(FeedNav.refresh.intValue) {
         try { users = Api.stories().filter { it.items.isNotEmpty() } } catch (e: AuthException) { onAuthFail() } catch (e: Exception) { }
         try { people = Api.people() } catch (e: Exception) { }
+        try { following = Api.followingSet() } catch (e: Exception) { }
     }
     LazyRow(contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
@@ -139,7 +143,17 @@ fun StoriesRow(me: Me?, onAuthFail: () -> Unit) {
             StoryCircle(u.did, u.name.trim().split(" ").first(), ring = true, plus = false, close = u.items.any { it.accessMode == "close" }) { open = u }
         }
         items(people.filter { pp -> pp.did.isNotEmpty() && pp.did != me?.did && users.none { it.did == pp.did } }.distinctBy { it.did }, key = { "p_" + it.did }) { pp ->
-            StoryCircle(pp.did, pp.name.trim().split(" ").first().ifEmpty { "MILAN" }, ring = false, plus = false) { TagNav.user.value = pp.did to pp.name }
+            Box {
+                StoryCircle(pp.did, pp.name.trim().split(" ").first().ifEmpty { "MILAN" }, ring = false, plus = false) { TagNav.user.value = pp.did to pp.name }
+                if (pp.did !in following) Box(
+                    Modifier.padding(start = 48.dp, top = 46.dp).size(24.dp).clip(CircleShape).background(MT.c(0xFF3B82F6)).border(2.dp, Bg, CircleShape).clickable {
+                        following = following + pp.did
+                        fscope.launch {
+                            try { Api.follow(pp.did) } catch (e: Exception) { following = following - pp.did; android.widget.Toast.makeText(sctx, niceErr(e, "Could not follow."), android.widget.Toast.LENGTH_SHORT).show() }
+                        }
+                    }, contentAlignment = Alignment.Center
+                ) { MIcon(Icons.Rounded.PersonAdd, contentDescription = "Follow", tint = androidx.compose.ui.graphics.Color.White, modifier = Modifier.size(14.dp)) }
+            }
         }
     }
     open?.let { u -> StoryViewer(u) { open = null } }
