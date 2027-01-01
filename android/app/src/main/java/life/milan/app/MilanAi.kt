@@ -17,6 +17,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Send
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Menu
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -39,7 +42,31 @@ import kotlinx.coroutines.launch
 
 object AiNav { val open = mutableStateOf(false) }
 
-private data class AiMsg(val me: Boolean, val text: String, val id: Long = System.nanoTime())
+private object AiSeq { val n = java.util.concurrent.atomic.AtomicLong(System.currentTimeMillis() * 1000) }
+private data class AiMsg(val me: Boolean, val text: String, val id: Long = AiSeq.n.incrementAndGet())
+
+/* MILAN-AI-CHATS: many chats, saved only on this phone (app-private file), newest first */
+private data class AiChat(val id: String, val title: String, val at: Long, val msgs: List<AiMsg>)
+private object AiStore {
+    private fun f(ctx: android.content.Context) = java.io.File(ctx.filesDir, "milan_ai_chats.json")
+    fun load(ctx: android.content.Context): List<AiChat> = try {
+        val a = org.json.JSONArray(f(ctx).readText())
+        (0 until a.length()).map { i ->
+            val o = a.getJSONObject(i); val m = o.optJSONArray("m") ?: org.json.JSONArray()
+            AiChat(o.getString("id"), o.optString("t"), o.optLong("at"), (0 until m.length()).map { j -> val x = m.getJSONObject(j); AiMsg(x.optBoolean("me"), x.optString("x")) })
+        }.sortedByDescending { it.at }
+    } catch (e: Exception) { emptyList() }
+    fun save(ctx: android.content.Context, chats: List<AiChat>) {
+        try {
+            val a = org.json.JSONArray()
+            chats.take(100).forEach { c ->
+                val m = org.json.JSONArray(); c.msgs.takeLast(200).forEach { m.put(org.json.JSONObject().put("me", it.me).put("x", it.text)) }
+                a.put(org.json.JSONObject().put("id", c.id).put("t", c.title).put("at", c.at).put("m", m))
+            }
+            f(ctx).writeText(a.toString())
+        } catch (e: Exception) { }
+    }
+}
 
 private val AI_IDEAS = listOf("Ideas for my next reel", "Write a caption for my sunset photo", "Translate Good morning into Hindi", "How does my DWN storage work?")
 
@@ -98,21 +125,35 @@ private fun IdeaChip(text: String, i: Int, onClick: () -> Unit) {
 @Composable
 fun MilanAiScreen(onAuthFail: () -> Unit, onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
-    val msgs = remember { mutableStateListOf<AiMsg>() }
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    var chats by remember { mutableStateOf(AiStore.load(ctx)) }
+    var curId by remember { mutableStateOf(chats.firstOrNull()?.id ?: "") }
+    val msgs = remember { mutableStateListOf<AiMsg>().apply { chats.firstOrNull()?.let { addAll(it.msgs) } } }
+    var showList by remember { mutableStateOf(false) }
     var input by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     val list = rememberLazyListState()
-    BackHandler { onBack() }
+    BackHandler { if (showList) showList = false else onBack() }
     LaunchedEffect(msgs.size, busy) { val n = msgs.size + (if (busy) 1 else 0); if (n > 0) list.animateScrollToItem(n - 1) }
+    fun persist() {
+        if (msgs.isEmpty()) return
+        val id = curId.ifEmpty { java.lang.Long.toString(System.currentTimeMillis(), 36).also { curId = it } }
+        val title = (msgs.firstOrNull { it.me }?.text ?: "New chat").replace('\n', ' ').take(48)
+        chats = listOf(AiChat(id, title, System.currentTimeMillis(), msgs.toList())) + chats.filter { it.id != id }
+        AiStore.save(ctx, chats)
+    }
+    fun newChat() { curId = ""; msgs.clear(); input = "" }
+    fun openChat(c: AiChat) { curId = c.id; msgs.clear(); msgs.addAll(c.msgs) }
+    fun deleteChat(c: AiChat) { chats = chats.filter { it.id != c.id }; AiStore.save(ctx, chats); if (c.id == curId) newChat() }
     fun send(t: String) {
         val q = t.trim(); if (q.isEmpty() || busy) return
         val hist = msgs.takeLast(8).map { (if (it.me) "user" else "assistant") to it.text }
-        msgs.add(AiMsg(true, q)); input = ""; busy = true
+        msgs.add(AiMsg(true, q)); input = ""; busy = true; persist()
         scope.launch {
             val r = try { Api.aiChat(q, hist).ifBlank { "I could not find an answer right now. Please try again." } }
                 catch (e: AuthException) { onAuthFail(); "" }
                 catch (e: Exception) { niceErr(e, "MILAN AI is busy. Try again in a moment.") }
-            if (r.isNotEmpty()) msgs.add(AiMsg(false, r))
+            if (r.isNotEmpty()) { msgs.add(AiMsg(false, r)); persist() }
             busy = false
         }
     }
@@ -124,10 +165,12 @@ fun MilanAiScreen(onAuthFail: () -> Unit, onBack: () -> Unit) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = onBack) { MIcon(Icons.Rounded.ArrowBack, contentDescription = "Back", tint = MT.fg) }
                 AiOrb(36.dp)
-                Column(Modifier.padding(start = 10.dp)) {
+                Column(Modifier.padding(start = 10.dp).weight(1f)) {
                     Text("MILAN AI", color = MT.fg, fontSize = 18.sp, fontWeight = FontWeight.Bold)
                     Text("Powered by Fortloom", color = Muted, fontSize = 12.sp)
                 }
+                IconButton(onClick = { if (!busy) newChat() }) { MIcon(Icons.Rounded.Add, contentDescription = "New chat", tint = MT.fg) }
+                IconButton(onClick = { showList = true }) { MIcon(Icons.Rounded.Menu, contentDescription = "Chats", tint = MT.fg) }
             }
             if (msgs.isEmpty() && !busy) {
                 Column(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
@@ -155,6 +198,28 @@ fun MilanAiScreen(onAuthFail: () -> Unit, onBack: () -> Unit) {
                         .clickable(interactionSource = src, indication = null, enabled = can) { send(input) },
                     contentAlignment = Alignment.Center
                 ) { MIcon(Icons.Rounded.Send, contentDescription = "Send", tint = MT.fg, modifier = Modifier.size(20.dp)) }
+            }
+        }
+        if (showList) Box(Modifier.fillMaxSize().background(MT.c(0x99000000)).clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { showList = false }) {
+            Column(Modifier.fillMaxHeight().width(300.dp).background(Bg).clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { }.statusBarsPadding().padding(12.dp)) {
+                Text("Chats", color = MT.fg, fontSize = 20.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 4.dp, top = 4.dp, bottom = 12.dp))
+                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Brush.linearGradient(listOf(Purple, MT.c(0xFF6366F1)))).clickable(enabled = !busy) { newChat(); showList = false }.padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    MIcon(Icons.Rounded.Add, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
+                    Text("New chat", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 8.dp))
+                }
+                if (chats.isEmpty()) Text("Your chats will appear here.", color = Muted, fontSize = 13.sp, modifier = Modifier.padding(top = 16.dp, start = 4.dp))
+                LazyColumn(Modifier.weight(1f).padding(top = 10.dp)) {
+                    items(chats, key = { it.id }) { c ->
+                        val on = c.id == curId
+                        Row(Modifier.fillMaxWidth().padding(vertical = 2.dp).clip(RoundedCornerShape(12.dp)).background(if (on) MT.c(0x267C3AED) else Color.Transparent).clickable(enabled = !busy) { openChat(c); showList = false }.padding(start = 12.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(c.title.ifBlank { "New chat" }, color = MT.fg, fontSize = 14.sp, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                                Text(java.text.SimpleDateFormat("d MMM, HH:mm", java.util.Locale.getDefault()).format(java.util.Date(c.at)), color = Muted, fontSize = 11.sp)
+                            }
+                            IconButton(onClick = { if (!busy) deleteChat(c) }) { MIcon(Icons.Rounded.DeleteOutline, contentDescription = "Delete chat", tint = Muted, modifier = Modifier.size(20.dp)) }
+                        }
+                    }
+                }
             }
         }
     }
