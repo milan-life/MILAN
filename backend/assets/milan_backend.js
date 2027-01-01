@@ -2466,6 +2466,7 @@ app.post(["/auth/reset-password", "/api/auth/reset-password"], async function (r
 });
 
 var milanDwn = require("./milan_posts.js")(app, pool, dwnSpaceDir, path, fs, checkQuota);
+try { require("./milan_fedi.js")(app, pool, milanDwn); } catch (e) { console.error("fedi module:", e.message); } /* MILAN-FEDI */
 try { require("./milan_ondc.js")(app, function () { return { jwt: jwt, JWT_SECRET: JWT_SECRET }; }); } catch (e) { console.error("ondc module:", e.message); }
 require("./milan_travel.js")(app, milanDwn);
 var milanPush = require("./milan_push.js")(app, pool, spMe);
