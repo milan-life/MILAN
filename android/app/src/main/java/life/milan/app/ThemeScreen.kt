@@ -66,7 +66,7 @@ object MT {
     val cur: MilanThemeDef get() {
         t?.let { return it }
         val c = app() ?: return all[1]
-        val id = c.getSharedPreferences("milan_theme", Context.MODE_PRIVATE).getInt("id", 1)
+        val id = c.getSharedPreferences("milan_theme", Context.MODE_PRIVATE).getInt("id", if ((c.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) == android.content.res.Configuration.UI_MODE_NIGHT_YES) 1 else 9)
         return (all.firstOrNull { it.id == id } ?: all[1]).also { t = it }
     }
     val fg: Color get() = cur.fg

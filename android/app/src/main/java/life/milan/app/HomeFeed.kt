@@ -210,30 +210,36 @@ private fun FeedPost(p: Post, playing: Boolean, player: ExoPlayer, vsize: VideoS
     val openUser: () -> Unit = { TagNav.user.value = p.did to p.name }
     val who = p.name.ifEmpty { "MILAN user" }
     Column(Modifier.fillMaxWidth().padding(bottom = 16.dp)) {
-        Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 2.dp, top = 6.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(38.dp).clip(CircleShape).background(Brush.linearGradient(listOf(MT.c(0xFFF5D0A9), MT.c(0xFFA78BFA), MT.c(0xFF22D3EE)))).padding(2.dp).clickable { openUser() }) {
-                AsyncImage(model = Api.avatarUrl(p.did), contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize().clip(CircleShape).background(MT.c(0xFF151827)))
-            }
-            Column(Modifier.weight(1f).padding(start = 10.dp).clickable { openUser() }) {
-                Text(if (p.collabName.isNotEmpty()) "$who & ${p.collabName}" else who, color = MT.fg, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                val sub = if (p.songId.isNotEmpty()) p.songTitle + (if (p.songArtist.isNotEmpty()) " · " + p.songArtist else "") else if (p.isVideo) "$who · Original audio" else ""
-                if (sub.isNotEmpty()) Row(verticalAlignment = Alignment.CenterVertically) {
-                    MIcon(Icons.Rounded.MusicNote, contentDescription = "Audio", tint = MT.fg, modifier = Modifier.size(12.dp))
-                    Text(" $sub", color = MT.c(0xCCFFFFFF), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        /* MILAN-IG-REEL: like Instagram, a reel carries its header on top of the video; a photo keeps it above */
+        val header: @Composable (Boolean) -> Unit = { ov ->
+            val ink = if (ov) Color.White else MT.fg
+            Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 2.dp, top = if (ov) 10.dp else 6.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(38.dp).clip(CircleShape).background(Brush.linearGradient(listOf(MT.c(0xFFF5D0A9), MT.c(0xFFA78BFA), MT.c(0xFF22D3EE)))).padding(2.dp).clickable { openUser() }) {
+                    AsyncImage(model = Api.avatarUrl(p.did), contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize().clip(CircleShape).background(MT.c(0xFF151827)))
                 }
-            }
-            if (!p.mine && !iFollow) Text("Follow", color = MT.fg, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.clip(RoundedCornerShape(8.dp)).border(1.dp, MT.c(0x99FFFFFF), RoundedCornerShape(8.dp)).clickable(enabled = !followBusy) {
-                    followBusy = true
-                    scope.launch {
-                        try { Api.follow(p.did); onFollow() } catch (e: Exception) { Toast.makeText(ctx, niceErr(e, "Could not follow."), Toast.LENGTH_SHORT).show() }
-                        followBusy = false
+                Column(Modifier.weight(1f).padding(start = 10.dp).clickable { openUser() }) {
+                    Text(if (p.collabName.isNotEmpty()) "$who & ${p.collabName}" else who, color = ink, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    val sug = !p.mine && !iFollow
+                    val sub = if (sug) "Suggested for you" else if (p.songId.isNotEmpty()) p.songTitle + (if (p.songArtist.isNotEmpty()) " · " + p.songArtist else "") else if (p.isVideo) "$who · Original audio" else ""
+                    if (sub.isNotEmpty()) Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (!sug) MIcon(Icons.Rounded.MusicNote, contentDescription = "Audio", tint = ink, modifier = Modifier.size(12.dp))
+                        Text((if (sug) "" else " ") + sub, color = ink.copy(alpha = 0.85f), fontSize = 12.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
-                }.padding(horizontal = 14.dp, vertical = 6.dp))
-            if (p.mine) ReelDelete(p.id) { onGone() }
-            IconButton(onClick = onMore) { MIcon(Icons.Rounded.MoreVert, contentDescription = "More", tint = MT.fg) }
+                }
+                if (!p.mine && !iFollow) Text("Follow", color = ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.clip(RoundedCornerShape(10.dp)).border(1.dp, ink.copy(alpha = 0.7f), RoundedCornerShape(10.dp)).clickable(enabled = !followBusy) {
+                        followBusy = true
+                        scope.launch {
+                            try { Api.follow(p.did); onFollow() } catch (e: Exception) { Toast.makeText(ctx, niceErr(e, "Could not follow."), Toast.LENGTH_SHORT).show() }
+                            followBusy = false
+                        }
+                    }.padding(horizontal = 16.dp, vertical = 6.dp))
+                if (p.mine) ReelDelete(p.id) { onGone() }
+                IconButton(onClick = onMore) { MIcon(Icons.Rounded.MoreHoriz, contentDescription = "More", tint = ink) }
+            }
         }
-        Box(Modifier.fillMaxWidth().aspectRatio(0.8f).clipToBounds().background(Color.Black).pointerInput(p.id) {
+        if (!p.isVideo) header(false)
+        Box(Modifier.fillMaxWidth().aspectRatio(if (p.isVideo) 0.5625f else 0.8f).clipToBounds().background(Color.Black).pointerInput(p.id) {
             detectTapGestures(onTap = { if (p.isVideo) onMute() }, onDoubleTap = { doubleTap() })
         }) {
             if (p.isImage) {
@@ -249,40 +255,50 @@ private fun FeedPost(p: Post, playing: Boolean, player: ExoPlayer, vsize: VideoS
                     MIcon(if (muted) Icons.Rounded.VolumeOff else Icons.Rounded.VolumeUp, contentDescription = "Sound", tint = MT.fg, modifier = Modifier.size(16.dp))
                 }
             }
+            if (p.isVideo) Box(Modifier.align(Alignment.TopStart).fillMaxWidth().background(Brush.verticalGradient(listOf(Color(0x80000000), Color.Transparent)))) { header(true) }
             if (pop.value > 0.01f) MIcon(if (popLiked) Icons.Rounded.Favorite else Icons.Outlined.FavoriteBorder, contentDescription = "Like", tint = if (popLiked) MT.c(0xFFEF4444) else Color.White,
                 modifier = Modifier.align(Alignment.Center).size(110.dp).graphicsLayer { scaleX = pop.value; scaleY = pop.value; alpha = pop.value.coerceIn(0f, 1f); rotationZ = tilt })
         }
-        Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = doLike) {
-                MIcon(if (liked) Icons.Rounded.Favorite else Icons.Outlined.FavoriteBorder, contentDescription = "Like", tint = if (liked) MT.c(0xFFEF4444) else Color.White, modifier = Modifier.size(27.dp).graphicsLayer { scaleX = bump.value; scaleY = bump.value })
+        /* MILAN-IG-ACTIONS: icon and count side by side, tight spacing, save on the right, like Instagram */
+        val tapNoRipple = remember(p.id) { androidx.compose.foundation.interaction.MutableInteractionSource() }
+        Row(Modifier.fillMaxWidth().padding(start = 14.dp, end = 4.dp, top = 8.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.clickable(interactionSource = tapNoRipple, indication = null) { doLike() }, verticalAlignment = Alignment.CenterVertically) {
+                MIcon(if (liked) Icons.Rounded.Favorite else Icons.Outlined.FavoriteBorder, contentDescription = "Like", tint = if (liked) MT.c(0xFFEF4444) else MT.fg, modifier = Modifier.size(27.dp).graphicsLayer { scaleX = bump.value; scaleY = bump.value })
+                if (likes > 0 && !SpView.hideCounts) AnimatedContent(targetState = likes, transitionSpec = {
+                    if (targetState > initialState) (slideInVertically { it } + fadeIn()) togetherWith (slideOutVertically { -it } + fadeOut())
+                    else (slideInVertically { -it } + fadeIn()) togetherWith (slideOutVertically { it } + fadeOut())
+                }, label = "likes") { n -> Text(feedCount(n), color = MT.fg, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 6.dp)) }
             }
-            if (likes > 0 && !SpView.hideCounts) AnimatedContent(targetState = likes, transitionSpec = {
-                if (targetState > initialState) (slideInVertically { it } + fadeIn()) togetherWith (slideOutVertically { -it } + fadeOut())
-                else (slideInVertically { -it } + fadeIn()) togetherWith (slideOutVertically { it } + fadeOut())
-            }, label = "likes") { n -> Text(feedCount(n), color = MT.fg, fontSize = 14.sp, fontWeight = FontWeight.SemiBold) }
-            IconButton(onClick = onComments) { MIcon(MilanIcons.Comment, contentDescription = "Comments", tint = MT.fg, modifier = Modifier.size(25.dp)) }
-            if (p.comments > 0) Text(feedCount(p.comments), color = MT.fg, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.width(18.dp))
+            Row(Modifier.clickable(interactionSource = tapNoRipple, indication = null) { onComments() }, verticalAlignment = Alignment.CenterVertically) {
+                MIcon(MilanIcons.Comment, contentDescription = "Comments", tint = MT.fg, modifier = Modifier.size(25.dp))
+                if (p.comments > 0) Text(feedCount(p.comments), color = MT.fg, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 6.dp))
+            }
             if (!p.mine && p.accessMode == "public") {
-                IconButton(onClick = {
+                Spacer(Modifier.width(18.dp))
+                Row(Modifier.clickable(interactionSource = tapNoRipple, indication = null) {
                     scope.launch {
                         try {
                             val r = Api.repost(p.id); rp = r.first; rn = r.second; launch { spin.snapTo(0f); spin.animateTo(360f, tween(450)) }
                             Toast.makeText(ctx, if (r.first) "Reposted to your profile" else "Repost removed", Toast.LENGTH_SHORT).show()
                         } catch (e: Exception) { Toast.makeText(ctx, niceErr(e, "Could not repost."), Toast.LENGTH_SHORT).show() }
                     }
-                }) { MIcon(Icons.Rounded.Repeat, contentDescription = "Repost", tint = if (rp) MT.c(0xFF22C55E) else Color.White, modifier = Modifier.size(26.dp).graphicsLayer { rotationZ = spin.value }) }
-                if (rn > 0 && !SpView.hideCounts) Text(feedCount(rn), color = MT.fg, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                }, verticalAlignment = Alignment.CenterVertically) {
+                    MIcon(Icons.Rounded.Repeat, contentDescription = "Repost", tint = if (rp) MT.c(0xFF22C55E) else MT.fg, modifier = Modifier.size(26.dp).graphicsLayer { rotationZ = spin.value })
+                    if (rn > 0 && !SpView.hideCounts) Text(feedCount(rn), color = MT.fg, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 6.dp))
+                }
             }
-            IconButton(onClick = {
+            Spacer(Modifier.width(18.dp))
+            MIcon(Icons.Outlined.Send, contentDescription = "Share", tint = MT.fg, modifier = Modifier.size(25.dp).rotate(-25f).clickable(interactionSource = tapNoRipple, indication = null) {
                 val i = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, "See this on MILAN: https://milanlife.in/r/${p.id}")
                 ctx.startActivity(Intent.createChooser(i, "Share"))
-            }) { MIcon(Icons.Outlined.Send, contentDescription = "Share", tint = MT.fg, modifier = Modifier.size(25.dp).rotate(-25f)) }
+            })
             Spacer(Modifier.weight(1f))
             ReelSaveButton(p.id)
         }
         if (p.text.isNotEmpty()) Row(Modifier.padding(horizontal = 14.dp).clickable { capOpen = !capOpen }) {
             Text("$who ", color = MT.fg, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, modifier = Modifier.clickable { openUser() })
-            RichText(p.text, p.mentions, Color.White, 14.sp, if (capOpen) 40 else 2, Modifier.weight(1f))
+            RichText(p.text, p.mentions, MT.fg, 14.sp, if (capOpen) 40 else 2, Modifier.weight(1f))
         }
         if (!capOpen && p.text.length > 90) Text("more", color = Muted, fontSize = 14.sp, modifier = Modifier.padding(start = 14.dp, top = 2.dp).clickable { capOpen = true })
         if (p.comments > 0) Text(if (p.comments == 1) "View 1 comment" else "View all ${feedCount(p.comments)} comments", color = Muted, fontSize = 14.sp, modifier = Modifier.padding(start = 14.dp, top = 6.dp).clickable { onComments() })
