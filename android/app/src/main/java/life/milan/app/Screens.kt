@@ -120,12 +120,15 @@ fun StoryCircle(did: String?, label: String, ring: Boolean, plus: Boolean, close
 @Composable
 fun StoriesRow(me: Me?, onAuthFail: () -> Unit) {
     var users by remember { mutableStateOf<List<StoryUser>>(emptyList()) }
+    /* MILAN-STORIES-ALL: after the people with stories, every other MILAN user, swipe left and right */
+    var people by remember { mutableStateOf<List<Person>>(emptyList()) }
     var open by remember { mutableStateOf<StoryUser?>(null) }
     val sctx = androidx.compose.ui.platform.LocalContext.current
     val cachedMe = remember { MeCache.read(sctx) }
     LaunchedEffect(me) { if (me != null) MeCache.save(sctx, me.did, me.name) }
     LaunchedEffect(FeedNav.refresh.intValue) {
         try { users = Api.stories().filter { it.items.isNotEmpty() } } catch (e: AuthException) { onAuthFail() } catch (e: Exception) { }
+        try { people = Api.people() } catch (e: Exception) { }
     }
     LazyRow(contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
@@ -134,6 +137,9 @@ fun StoriesRow(me: Me?, onAuthFail: () -> Unit) {
         }
         items(users.filter { it.did != me?.did }, key = { it.did }) { u ->
             StoryCircle(u.did, u.name.trim().split(" ").first(), ring = true, plus = false, close = u.items.any { it.accessMode == "close" }) { open = u }
+        }
+        items(people.filter { pp -> pp.did.isNotEmpty() && pp.did != me?.did && users.none { it.did == pp.did } }.distinctBy { it.did }, key = { "p_" + it.did }) { pp ->
+            StoryCircle(pp.did, pp.name.trim().split(" ").first().ifEmpty { "MILAN" }, ring = false, plus = false) { TagNav.user.value = pp.did to pp.name }
         }
     }
     open?.let { u -> StoryViewer(u) { open = null } }
