@@ -89,8 +89,16 @@ setTimeout(function milanWatchBot() {
         if (!/<title>[^<]{5,}<\/title>/i.test(html)) p.push("no title");
         if (/<meta[^>]+name=["']robots["'][^>]+noindex/i.test(html) || /noindex/i.test(String(h["x-robots-tag"] || ""))) p.push("noindex");
       }
-      if (p.length) { stat.bad++; console.log("[watch] PROBLEM", u.replace("https://" + HOST, "") || "/", p.join(", ")); } else stat.ok++;
-      if (Date.now() - lastSum > 300000) { console.log("[watch] 5min: checked", stat.n, "ok", stat.ok, "problems", stat.bad, "avg", Math.round(stat.ms / Math.max(stat.n, 1)) + "ms"); stat = { n: 0, ok: 0, bad: 0, ms: 0 }; lastSum = Date.now(); }
+      /* MILAN-WATCH-RETRY: a single slow answer gets one instant retry; fast on retry = a network blip, slow twice = a real problem. Cloudflare cache status is logged */
+      var path = u.replace("https://" + HOST, "") || "/", cf = String((h && h["cf-cache-status"]) || "-");
+      if (p.length === 1 && st === 200 && ms > 1500) {
+        get(u, function (st2, html2, ms2, h2) {
+          var cf2 = String((h2 && h2["cf-cache-status"]) || "-");
+          if (st2 === 200 && ms2 <= 1500) { stat.ok++; stat.blip = (stat.blip || 0) + 1; console.log("[watch] blip", path, "first " + ms + "ms (cf " + cf + "), retry " + ms2 + "ms (cf " + cf2 + ")"); }
+          else { stat.bad++; console.log("[watch] PROBLEM", path, "slow " + ms + "ms then " + ms2 + "ms (cf " + cf + "/" + cf2 + ")"); }
+        });
+      } else if (p.length) { stat.bad++; console.log("[watch] PROBLEM", path, p.join(", ") + " (cf " + cf + ")"); } else stat.ok++;
+      if (Date.now() - lastSum > 300000) { console.log("[watch] 5min: checked", stat.n, "ok", stat.ok, "problems", stat.bad, "blips", stat.blip || 0, "avg", Math.round(stat.ms / Math.max(stat.n, 1)) + "ms"); stat = { n: 0, ok: 0, bad: 0, ms: 0 }; lastSum = Date.now(); }
     });
   }, 1000).unref();
 }, 90000).unref();
