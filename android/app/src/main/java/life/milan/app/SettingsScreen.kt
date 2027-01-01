@@ -1,5 +1,7 @@
 package life.milan.app
 
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberCoroutineScope
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -292,6 +294,7 @@ private fun PrivacySettings(onAuthFail: () -> Unit) {
         }
         keys.forEach { (k, label) ->
             ProtectIpRow()
+            FediRow()
             ToggleRow(label, v[k] == true) { nv ->
                 val before = vals ?: emptyMap()
                 vals = before + (k to nv)
@@ -344,6 +347,40 @@ private fun ProtectIpRow() {
     ToggleRow("Protect IP address in calls", on) { on = it; p.edit().putBoolean("protect_ip", it).apply() }
     Text("Calls are relayed through MILAN's server, so the other person cannot see your IP address or location. Calls stay end-to-end encrypted. Call quality may be slightly lower.",
         color = Muted, fontSize = 12.sp, modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 10.dp))
+}
+
+/* MILAN-FEDI: Settings > Privacy switch for the opt-in Fediverse bridge; off by default, only public text posts made after turning it on */
+@Composable
+private fun FediRow() {
+    val scope = rememberCoroutineScope()
+    var loaded by remember { mutableStateOf(false) }
+    var on by remember { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(false) }
+    var address by remember { mutableStateOf("") }
+    var note by remember { mutableStateOf("") }
+    var followers by remember { mutableStateOf(0) }
+    LaunchedEffect(Unit) {
+        try {
+            val j = Api.fediStatus()
+            on = j.optBoolean("on"); address = j.optString("address"); followers = j.optInt("followers"); note = j.optString("blocked")
+        } catch (e: Exception) { note = e.message ?: "Please sign in again." }
+        loaded = true
+    }
+    ToggleRow("Share public posts to the Fediverse", on) { want ->
+        if (busy || !loaded) return@ToggleRow
+        busy = true
+        scope.launch {
+            try {
+                val j = Api.fediSet(want)
+                on = j.optBoolean("on"); if (j.has("address")) address = j.optString("address"); if (!on) followers = 0; note = ""
+            } catch (e: Exception) { note = e.message ?: "Please sign in again." }
+            busy = false
+        }
+    }
+    val info = if (on) "People on Mastodon and other Fediverse apps can follow you at " + address + ". Only public text posts you share from now on go out. Photos, videos, private, friends and close friends posts never leave MILAN. Turning this off asks those servers to delete what was shared." + (if (followers > 0) " Fediverse followers: " + followers + "." else "")
+        else "Let people on Mastodon and other Fediverse apps follow you" + (if (address.isNotEmpty()) " at " + address else "") + ". Only public text posts you share after turning this on. Off by default."
+    Text(info, color = Muted, fontSize = 12.sp, modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = if (note.isEmpty()) 10.dp else 2.dp))
+    if (note.isNotEmpty()) Text(note, color = MT.c(0xFFF87171), fontSize = 12.sp, modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 10.dp))
 }
 
 /* MILAN-SETTINGS-PLUS: Instagram-style settings home with search, and pages for the plus sections, saved live to /api/settings/plus */
@@ -460,6 +497,7 @@ private fun SpHome(onLogout: () -> Unit, onAuthFail: () -> Unit, open: (String) 
         if (qq.isEmpty()) {
             Spacer(Modifier.height(10.dp))
             ProtectIpRow()
+            FediRow()
             SettingRow(Icons.Rounded.Logout, "Log out", danger = true) { onLogout() }
         }
     }
